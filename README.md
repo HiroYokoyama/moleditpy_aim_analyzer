@@ -3,6 +3,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25655505.svg)](https://doi.org/10.5281/zenodo.25655505)
 [![MoleditPy](https://img.shields.io/badge/MoleditPy->=5.0.0-3577F7)](https://github.com/HiroYokoyama/python_molecular_editor)
 [![CI](https://github.com/HiroYokoyama/moleditpy_qtaim_analyzer/actions/workflows/test.yml/badge.svg)](https://github.com/HiroYokoyama/moleditpy_qtaim_analyzer/actions/workflows/test.yml)
+[![GitHub Downloads](https://img.shields.io/github/downloads/HiroYokoyama/moleditpy_qtaim_analyzer/total)](https://github.com/HiroYokoyama/moleditpy_qtaim_analyzer/releases)
 ![License](https://img.shields.io/badge/license-LGPL--3.0--or--later-blue)
 
 A [MoleditPy](https://github.com/HiroYokoyama/python_molecular_editor) plugin for the topology
