@@ -205,6 +205,13 @@ open with a file, a timer looks every 0.25 s whether the actors of the molecule 
 replaced, and draws the overlay again if so. It starts when a file is loaded and stops when
 the window closes. If the host shows another molecule, the results are cleared.
 
+### Opening a file
+
+A file opened by the user becomes a new document, in the order of the host's own 3D files:
+`check_unsaved_changes`, `clear_all`, the molecule, `reset_history`. `clear_all` calls the reset
+handlers of all plugins; `opening` keeps this window from closing itself. While the host opens a
+project there is no reset, because it would empty that project.
+
 ### Results in the project file
 
 `project.py` turns the critical points, bond paths and atom positions into plain numbers for

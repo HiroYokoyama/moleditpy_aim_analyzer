@@ -40,7 +40,8 @@ draws them with the bond paths in the 3D view of the main window.
    `Output=WFN` or, with an effective core potential, `Output=WFX` in the route and the file name
    at the end of the input.
 2. Choose **Extensions ▸ QTAIM Analyzer...** and open the file with **Open WFN/WFX File...**
-   or drop it on this window. It does not become the current file of MoleditPy.
+   or drop it on this window. Its molecule replaces the open document; MoleditPy asks first if there
+   are unsaved changes. The file does not become the current file of MoleditPy.
 3. Check what you want and press **Calculate**. The critical points of small molecules take less
    than a second, of 60 atoms about 12 s. A longer calculation shows its progress and can be
    cancelled; what was shown before stays.

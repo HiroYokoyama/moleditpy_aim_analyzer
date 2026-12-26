@@ -4,7 +4,7 @@ import logging
 import os
 
 PLUGIN_NAME = "QTAIM Analyzer"
-PLUGIN_VERSION = "0.4.0"
+PLUGIN_VERSION = "0.4.1"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Atoms-in-molecules (QTAIM) analysis of wavefunction files (.wfn, .wfx): finds the bond, "
@@ -56,10 +56,9 @@ def initialize(context):
 
     def handle_reset():
         window = context.get_window(WINDOW_ID)
-        if window is None:
-            return
         try:
-            window.close()
+            if window is not None and not window.opening:
+                window.close()
         except RuntimeError as exc:  # the Qt object is already gone
             _LOG.warning("QTAIM Analyzer: closing the window on reset failed: %s", exc)
 
