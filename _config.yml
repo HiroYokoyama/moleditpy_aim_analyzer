@@ -1,5 +1,5 @@
 title: "QTAIM Analyzer"
-description: "QTAIM analysis of ORCA and Gaussian .wfn files in MoleditPy: critical points, bond paths and their properties."
+description: "QTAIM analysis of ORCA and Gaussian .wfn and .wfx files in MoleditPy: critical points, bond paths and atomic charges."
 baseurl: "/moleditpy_qtaim_analyzer"
 url: "https://hiroyokoyama.github.io"
 main_site_url: "https://hiroyokoyama.github.io/python_molecular_editor"

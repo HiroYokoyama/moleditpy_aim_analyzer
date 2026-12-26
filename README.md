@@ -1,12 +1,13 @@
 # QTAIM Analyzer
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25655505.svg)](https://doi.org/10.5281/zenodo.25655505)
 [![MoleditPy](https://img.shields.io/badge/MoleditPy->=5.0.0-3577F7)](https://github.com/HiroYokoyama/python_molecular_editor)
 [![CI](https://github.com/HiroYokoyama/moleditpy_qtaim_analyzer/actions/workflows/test.yml/badge.svg)](https://github.com/HiroYokoyama/moleditpy_qtaim_analyzer/actions/workflows/test.yml)
 ![License](https://img.shields.io/badge/license-LGPL--3.0--or--later-blue)
 
 A [MoleditPy](https://github.com/HiroYokoyama/python_molecular_editor) plugin for the topology
-of the electron density (QTAIM, atoms in molecules). It opens a wavefunction file (`.wfn`) of
-ORCA or Gaussian, finds the bond, ring and cage critical points, lists their properties and
+of the electron density (QTAIM, atoms in molecules). It opens a wavefunction file (`.wfn` or `.wfx`)
+of ORCA or Gaussian, finds the bond, ring and cage critical points, lists their properties and
 draws them with the bond paths in the 3D view of the main window.
 
 ![MoleditPy with the QTAIM Analyzer: critical points and bond paths of cubane](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/qtaim_analyzer.png)
@@ -19,6 +20,8 @@ draws them with the bond paths in the 3D view of the main window.
 - Table of ρ, ∇²ρ, ellipticity, G, V, H, \|V\|/G and the bond path length, with CSV export
 - Bond paths, dashed where ρ is small, such as hydrogen bonds
 - 2D maps of ρ and ∇²ρ on any plane through the molecule, also shown in the 3D view
+- Atomic charges, localization and delocalization indices from the atomic basins
+- Effective core potentials: the core density in a `.wfx` file of Gaussian is used
 - Labels, colors, sizes and opacity set in **Drawing Settings...**
 - Results kept in the MoleditPy project file
 - No external program needed
@@ -33,14 +36,18 @@ draws them with the bond paths in the 3D view of the main window.
 
 ## Usage
 
-1. Write a `.wfn` file. ORCA: `orca_2aim name` after the calculation. Gaussian: `Output=WFN` in
-   the route and the file name at the end of the input.
-2. Choose **Extensions ▸ QTAIM Analyzer...** and open the file with **Open WFN File...** It does
-   not become the current file of MoleditPy.
-3. Press **Calculate**. Small molecules take less than a second, 60 atoms about 12 s. A longer
-   search shows its progress and can be cancelled; what was shown before stays.
-4. Select a row of the table to mark that critical point. **Export CSV...** saves the table with
-   the positions.
+1. Write a wavefunction file. ORCA: `orca_2aim name` after the calculation. Gaussian:
+   `Output=WFN` or, with an effective core potential, `Output=WFX` in the route and the file name
+   at the end of the input.
+2. Choose **Extensions ▸ QTAIM Analyzer...** and open the file with **Open WFN/WFX File...** It
+   does not become the current file of MoleditPy.
+3. Check what you want and press **Calculate**. The critical points of small molecules take less
+   than a second, of 60 atoms about 12 s. A longer calculation shows its progress and can be
+   cancelled; what was shown before stays.
+4. Select a row of the table to mark that critical point. **Export CSV...** saves the table that
+   is shown.
+5. The charges and shared electrons of the atoms are off at first, because they take longer. They
+   can be added later. What is calculated already is grayed out until a file is opened again.
 
 **Change Model** switches the molecule between the AIM model (small atoms, thin sticks), the
 normal view, a translucent one and none. This and the drawing settings are kept for later
@@ -57,6 +64,26 @@ sessions.
 
 The line under the table says whether the numbers of critical points satisfy the Poincaré–Hopf
 relation. If they do not, some are missing.
+
+### Atoms
+
+**Atomic charges and shared electrons** divides the molecule into atomic basins, bounded by the
+surfaces that no gradient path of ρ crosses, and integrates over each. Water takes a few seconds
+and benzene about 20 s; the time grows with the size of the molecule.
+
+| Column | Meaning |
+| :--- | :--- |
+| Electrons, Charge | Electrons in the basin; nuclear charge minus electrons |
+| Localization | Electrons that stay in the basin (localization index) |
+| Integral of Laplacian | Zero for an exact basin; shows the error of its surface |
+| Delocalization | Electrons shared by two atoms (delocalization index), from 0.01 on |
+
+![Water dimer with the charges of its atoms](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/atoms.png)
+
+*Water dimer: electrons, charges and localization indices of the atoms.*
+
+Charges are accurate to about 0.002. The line under the table compares the sum of the electrons
+with the molecule.
 
 ### 2D maps
 
@@ -77,15 +104,17 @@ Maps are not saved in the project file.
 
 ### Projects
 
-A project saved while the window is open keeps the results and the full path of the `.wfn` file.
+A project saved while the window is open keeps the results and the full path of the wavefunction file.
 Opening the project shows the results again without calculating and without the file. If there
 were no results yet, the file is opened from its path or from the folder of the project.
 
 ## Limits
 
-- `.wfn` files with functions up to g; no `.wfx` files
-- No atomic basins, so no AIM charges or delocalization indices
-- With an effective core potential, values near that atom are unreliable; the window says so
+- Functions up to g
+- With an effective core potential, only `.wfx` files of Gaussian contain the core density. With
+  other files the values near that atom are unreliable; the window says so
+- Delocalization indices of DFT use the formula for a single determinant, and with correlated
+  methods they are approximations
 
 ## Installation
 

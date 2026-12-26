@@ -1,4 +1,4 @@
-"""Reader for AIMPAC wavefunction files (.wfn) and the density they describe.
+"""Reader for AIMPAC wavefunction files (.wfn, .wfx) and the density they describe.
 
 A .wfn file lists primitive Cartesian Gaussians, so the density and its
 derivatives follow directly from it, without contraction or spherical harmonics.
@@ -33,6 +33,7 @@ _HEADER = re.compile(
 _ATOM = re.compile(
     r"^\s*([A-Za-z]+)\s*\d*\s*\(\s*CENTRE\s*\d+\s*\)(.*)$", re.IGNORECASE
 )
+_ENERGY = re.compile(r"ORB\.?\s*ENERGY\s*=\s*([-+\d.DdEe]+)", re.IGNORECASE)
 _OCCUPATION = re.compile(r"OCC\s*NO\s*=\s*([-+\d.DdEe]+)", re.IGNORECASE)
 
 #: Exponents beyond this contribute less than 1e-17 and are not evaluated.
@@ -83,12 +84,49 @@ class Wavefunction:
         )  # (orbital, primitive)
         self.occupations = np.asarray(occ, dtype=float)
         self.title = ""
+        self.energies = None  # of the orbitals, if the file has them
+        self.spins = None  # "a", "b" or "ab" for each orbital, if the file has them
+        # Density of the electrons that an effective core potential replaces:
+        # sum of c exp(-a r^2) around the given atoms.
+        self.core_centers = np.zeros(0, dtype=int)
+        self.core_exponents = np.zeros(0)
+        self.core_coefficients = np.zeros(0)
         self.before_chunk = None  # called often in a long evaluation; may raise
 
     @property
     def electrons(self):
         """Number of electrons according to the occupations."""
         return float(self.occupations.sum())
+
+    @property
+    def all_electrons(self):
+        """The same with the core electrons that the file gives as a density."""
+        cores = self.core_coefficients * (np.pi / self.core_exponents) ** 1.5
+        return self.electrons + float(cores.sum())
+
+    def spin_occupations(self):
+        """Occupations of the orbitals by alpha and by beta electrons, or None.
+
+        A .wfn file does not name the spin. Without doubly occupied orbitals it lists
+        the alpha orbitals first, so the energy falls once where the beta ones begin.
+        """
+        occ = self.occupations
+        if self.spins is not None:
+            alpha = np.array([{"a": 1.0, "b": 0.0}.get(s, 0.5) for s in self.spins])
+            return occ * alpha, occ * (1 - alpha)
+        if occ.max(initial=0) > 1 + 1e-6:
+            single = np.abs(occ - 1) < 1e-6
+            if single.any() and not np.isin(np.round(occ, 6), (1.0, 2.0)).all():
+                return None
+            alpha = np.where(single, 1.0, occ / 2)
+            return alpha, occ - alpha
+        if self.energies is None or not np.allclose(occ, 1):
+            return None
+        falls = np.flatnonzero(np.diff(self.energies) < -1e-6)
+        if len(falls) > 1 or (len(falls) == 0 and len(occ) > 1):
+            return None
+        alpha = np.arange(len(occ)) <= (falls[0] if len(falls) else 0)
+        return occ * alpha, occ * ~alpha
 
     def missing_cores(self):
         """Indices of the atoms whose core electrons are not in the file (ECP)."""
@@ -155,10 +193,96 @@ class Wavefunction:
                 self.before_chunk()
             yield points[k : k + size]
 
+    def _core(self, points):
+        """Density, gradient and Hessian of the replaced core electrons."""
+        delta = points[:, None, :] - self.coords[self.core_centers][None]
+        a = self.core_exponents
+        value = self.core_coefficients * np.exp(-a * (delta**2).sum(axis=2))
+        hessian = 4 * np.einsum("nk,nki,nkj->nij", value * a * a, delta, delta)
+        hessian -= 2 * (value @ a)[:, None, None] * np.eye(3)
+        return (
+            value.sum(axis=1),
+            -2 * np.einsum("nk,nki->ni", value * a, delta),
+            hessian,
+        )
+
+    def values(self, points):
+        """Density (N,), Laplacian of the orbital part (N,), orbitals (N, orbital)."""
+        out = [[], [], []]
+        for part in self._chunks(points):
+            phi, first, curve = self._fast_terms(part, True)
+            out[0].append((phi * phi) @ self.occupations + self._core(part)[0])
+            curve = 2 * (sum(d * d for d in first) + phi * curve) @ self.occupations
+            out[1].append(curve)
+            out[2].append(phi)
+        return tuple(np.concatenate(part) for part in out)
+
+    def _fast_terms(self, points, curved):
+        """Orbitals, their three first derivatives and, if *curved*, their Laplacians.
+
+        As _orbitals, but every Gaussian of a shell is calculated only once, and there
+        is one array for the Laplacian instead of six.
+        """
+        delta = points[:, None, :] - self.coords[None, :, :]
+        square = (delta**2).sum(axis=2)
+        nearest = square.min(axis=0)
+        used = np.flatnonzero(self.exponents * nearest[self.centers] < _EXPONENT_CUTOFF)
+        center, alpha, power = (
+            self.centers[used],
+            self.exponents[used],
+            self.powers[used],
+        )
+        shells, shell = np.unique(
+            np.stack([center, alpha]), axis=1, return_inverse=True
+        )
+        far = square[:, shells[0].astype(int)]
+        gauss = np.exp(-shells[1] * far)[:, shell.ravel()]
+        matrix = self.coefficients[:, used].T
+        highest = power.max(initial=0)
+        table = np.ones((highest + 1, *delta.shape))  # power, point, atom, axis
+        for n in range(1, highest + 1):
+            table[n] = table[n - 1] * delta
+
+        def monomial(powers, rows):
+            out = gauss[:, rows]
+            for axis in range(3):
+                some = np.flatnonzero(powers[:, axis])
+                if len(some):
+                    columns = powers[some, axis], center[rows[some]]
+                    out[:, some] *= table[columns[0], :, columns[1], axis].T
+            return out
+
+        value = monomial(power, np.arange(len(used)))
+        slope = value * (-2 * alpha)
+        first = []
+        for axis in range(3):
+            total = (slope * delta[:, center, axis]) @ matrix
+            rows = np.flatnonzero(power[:, axis] > 0)
+            if len(rows):
+                lower = power[rows].copy()
+                lower[:, axis] -= 1
+                total += monomial(lower, rows) @ (
+                    matrix[rows] * power[rows, axis, None]
+                )
+            first.append(total)
+        if not curved:
+            return value @ matrix, first, None
+        degree = 2 * power.sum(axis=1) + 3
+        curve = (slope * (degree - 2 * alpha * square[:, center])) @ matrix
+        for axis in range(3):
+            n = power[:, axis]
+            rows = np.flatnonzero(n > 1)
+            if len(rows):
+                lower = power[rows].copy()
+                lower[:, axis] -= 2
+                factor = (n[rows] * (n[rows] - 1))[:, None]
+                curve += monomial(lower, rows) @ (matrix[rows] * factor)
+        return value @ matrix, first, curve
+
     def density(self, points):
         """Electron density at *points*, shape (N,)."""
         parts = [
-            (self._orbitals(part, 0)[0] ** 2) @ self.occupations
+            (self._orbitals(part, 0)[0] ** 2) @ self.occupations + self._core(part)[0]
             for part in self._chunks(points)
         ]
         return np.concatenate(parts) if parts else np.zeros(0)
@@ -167,11 +291,13 @@ class Wavefunction:
         """Density (N,) and its gradient (N, 3)."""
         rho, grad = [], []
         for part in self._chunks(points):
-            phi, *first = self._orbitals(part, 1)
+            phi, first, _ = self._fast_terms(part, False)
             weighted = phi * self.occupations
-            rho.append((weighted * phi).sum(axis=1))
+            core = self._core(part)
+            rho.append((weighted * phi).sum(axis=1) + core[0])
             grad.append(
                 np.stack([2 * (weighted * d).sum(axis=1) for d in first], axis=1)
+                + core[1]
             )
         return np.concatenate(rho), np.concatenate(grad)
 
@@ -189,11 +315,13 @@ class Wavefunction:
             ):
                 value = 2 * ((first[i] * occ * first[j]) + weighted * dd).sum(axis=1)
                 hessian[:, i, j] = hessian[:, j, i] = value
-            out[0].append((weighted * phi).sum(axis=1))
+            core = self._core(part)
+            out[0].append((weighted * phi).sum(axis=1) + core[0])
             out[1].append(
                 np.stack([2 * (weighted * d).sum(axis=1) for d in first], axis=1)
+                + core[1]
             )
-            out[2].append(hessian)
+            out[2].append(hessian + core[2])
             out[3].append(0.5 * sum((d * d) @ occ for d in first))
         return tuple(np.concatenate(part) for part in out)
 
@@ -217,7 +345,7 @@ def parse_wfn(text):
 
     symbols, coords, charges = [], [], []
     blocks = {"CENTRE": [], "TYPE": [], "EXPONENTS": []}
-    orbitals, occupations = [], []
+    orbitals, occupations, energies = [], [], []
     ended = False
     for line in lines[start + 1 :]:
         word = line.split(None, 1)[0].upper() if line.strip() else ""
@@ -236,6 +364,8 @@ def parse_wfn(text):
             if not occupation:
                 raise WfnError("An orbital of the file has no occupation number.")
             occupations.append(_number(occupation.group(1)))
+            energy = _ENERGY.search(line)
+            energies.append(_number(energy.group(1)) if energy else np.nan)
             orbitals.append([])
         elif word == "END":
             ended = True
@@ -263,10 +393,114 @@ def parse_wfn(text):
         symbols, coords, charges, centers - 1, types, exponents, orbitals, occupations
     )
     wfn.title = lines[0].strip() if start else ""
+    if np.isfinite(energies).all():
+        wfn.energies = np.array(energies)
     return wfn
 
 
+class _Sections:
+    """The sections of a .wfx file, each from <Name> on its own line to </Name>.
+
+    ORCA writes some closing tags behind the last numbers of the section.
+    """
+
+    def __init__(self, text):
+        self.found = {}
+        for name, body in re.findall(
+            r"^[ \t]*<([^/<>\n][^\n]*)>[ \t]*\n(.*?)</\1>",
+            text,
+            re.DOTALL | re.MULTILINE,
+        ):
+            self.found.setdefault(name.strip().lower(), []).append(body)
+
+    def words(self, name, kind=float, count=None):
+        bodies = self.found.get(name.lower())
+        if not bodies:
+            raise WfnError(f"The file has no section <{name}>.")
+        try:
+            values = [kind(word) for word in bodies[0].split()]
+        except ValueError as exc:
+            raise WfnError(f"The section <{name}> cannot be read.") from exc
+        if count is not None and len(values) != count:
+            raise WfnError(f"The section <{name}> does not hold {count} values.")
+        return np.array(values)
+
+
+def parse_wfx(text):
+    """The Wavefunction described by the text of a .wfx file."""
+    sections = _Sections(text)
+    n_nuclei, n_primitives, n_orbitals = (
+        int(sections.words(f"Number of {what}", int, 1)[0])
+        for what in ("Nuclei", "Primitives", "Occupied Molecular Orbitals")
+    )
+    if "GTO" not in sections.words("Keywords", str):
+        raise WfnError("Only .wfx files with Gaussian functions are supported.")
+    names = sections.words("Nuclear Names", str, n_nuclei)
+    symbols = [re.match(r"[A-Za-z]*", name).group().capitalize() for name in names]
+    types = sections.words("Primitive Types", int, n_primitives)
+    centers = sections.words("Primitive Centers", int, n_primitives)
+    if types.min(initial=1) < 1 or types.max(initial=1) > len(TYPE_POWERS):
+        raise WfnError("The file has functions beyond g, which are not supported.")
+    body = sections.found.get("molecular orbital primitive coefficients", [""])[0]
+    body = re.sub(
+        r"<MO Number>.*?</MO Number>", "", body, flags=re.DOTALL | re.IGNORECASE
+    )
+    try:
+        coefficients = np.array([float(word) for word in body.split()])
+        coefficients = coefficients.reshape(n_orbitals, n_primitives)
+    except ValueError as exc:
+        raise WfnError("The orbital coefficients of the file cannot be read.") from exc
+    wfn = Wavefunction(
+        symbols,
+        sections.words("Nuclear Cartesian Coordinates", float, 3 * n_nuclei),
+        sections.words("Nuclear Charges", float, n_nuclei),
+        _atoms(centers, n_nuclei),
+        types,
+        sections.words("Primitive Exponents", float, n_primitives),
+        coefficients,
+        sections.words("Molecular Orbital Occupation Numbers", float, n_orbitals),
+    )
+    wfn.title = " ".join(sections.found.get("title", [""])[0].split())
+    spins = {"alpha": "a", "beta": "b", "alpha and beta": "ab"}
+    lines = sections.found.get("molecular orbital spin types", [""])[0].splitlines()
+    named = [
+        spins.get(" ".join(line.lower().split())) for line in lines if line.strip()
+    ]
+    if len(named) == n_orbitals and all(named):
+        wfn.spins = named
+    cores = [
+        _Sections(body)
+        for body in sections.found.get("additional electron density function (edf)", [])
+    ]
+    parts = []
+    for core in cores:
+        n = int(core.words("Number of EDF Primitives", int, 1)[0])
+        if (core.words("EDF Primitive Types", int, n) != 1).any():
+            raise WfnError("The core density of the file has functions other than s.")
+        parts.append(
+            (
+                _atoms(core.words("EDF Primitive Centers", int, n), n_nuclei),
+                core.words("EDF Primitive Exponents", float, n),
+                core.words("EDF Primitive Coefficients", float, n),
+            )
+        )
+    if parts:
+        wfn.core_centers, wfn.core_exponents, wfn.core_coefficients = (
+            np.concatenate(columns) for columns in zip(*parts)
+        )
+    return wfn
+
+
+def _atoms(numbers, n_nuclei):
+    if len(numbers) and not 1 <= numbers.min() <= numbers.max() <= n_nuclei:
+        raise WfnError("A function of the file belongs to no atom.")
+    return numbers - 1
+
+
 def read_wfn(path):
-    """The Wavefunction in the .wfn file at *path*."""
+    """The Wavefunction in the .wfn or .wfx file at *path*."""
     with open(path, encoding="utf-8", errors="replace") as handle:
-        return parse_wfn(handle.read())
+        text = handle.read()
+    if re.search(r"^\s*<Number of Nuclei>", text, re.IGNORECASE | re.MULTILINE):
+        return parse_wfx(text)
+    return parse_wfn(text)

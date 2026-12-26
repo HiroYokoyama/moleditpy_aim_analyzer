@@ -269,6 +269,7 @@ def analyze(wfn, progress=None):
         found = _newton(wfn, _grid_seeds(wfn.coords), advance)
         positions = _merge(wfn, positions, found)
         points = _classify(wfn, positions)
+    points.sort(key=lambda p: -p.rho)  # numbers the maxima as in the final order
     _bond_paths(wfn, points, stage("Following the bond paths..."))
     order = list(KIND_NAMES)
     points.sort(key=lambda p: (order.index(p.kind), p.atoms or (10**9,), -p.rho))

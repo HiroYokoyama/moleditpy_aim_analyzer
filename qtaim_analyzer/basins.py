@@ -1,0 +1,346 @@
+"""Atomic basins: electrons, charges, localization and delocalization indices.
+
+From every nucleus rays run outward. Where a ray leaves the basin is found by following
+the density uphill from points on it; between nucleus and surface the ray is integrated
+by quadrature. The gradient for these searches comes from a uniform grid, the integrated
+quantities are evaluated directly. No Qt here; atomic units throughout.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+_SPACING = 0.15
+_MARGIN = 7.0
+_REACH = 9.0  # longest ray
+_CUTS = (0.04, 0.3, 1.2, 3.0)  # the quadrature starts anew at these radii
+_MIN_DENSITY = 1e-6  # rays are searched for the surface down to here
+_STEP = 0.12  # length of a step uphill
+# Closer to a nucleus the gradient is not interpolated (hydrogen, other elements).
+_NEAR = (0.8, 1.2)
+_COARSE_STEP = 0.25  # where only the interval with the surface is looked for
+_MAX_STEPS = 400
+_HALVINGS = 7
+_RAYS = 600  # from each maximum
+_GAUSSIAN_CUTOFF = 36.0
+_MAX_POINTS = 40_000_000
+
+
+@dataclass
+class Basins:
+    """Integrated properties; the last axes run over nuclei, then other maxima."""
+
+    electrons: np.ndarray
+    charges: np.ndarray
+    laplacian: np.ndarray  # integral for the orbitals; zero for an exact basin
+    delocalization: np.ndarray = None  # (basin, basin), None if spins are unknown
+
+    @property
+    def localization(self):
+        return None if self.delocalization is None else np.diag(self.delocalization)
+
+
+class _Grid:
+    """Uniform grid around the molecule with the orbitals in factorized form."""
+
+    def __init__(self, wfn, spacing):
+        low, high = wfn.coords.min(axis=0) - _MARGIN, wfn.coords.max(axis=0) + _MARGIN
+        self.axes = [np.arange(a, b + spacing, spacing) for a, b in zip(low, high)]
+        self.shape = tuple(len(a) for a in self.axes)
+        self.spacing = spacing
+        if np.prod(self.shape, dtype=float) > _MAX_POINTS:
+            raise ValueError("The molecule is too large to integrate its basins.")
+        self.wfn = wfn
+        self.factors = [
+            _factors(x, wfn.coords[wfn.centers, k], wfn.exponents, wfn.powers[:, k])
+            for k, x in enumerate(self.axes)
+        ]
+        centers = wfn.coords[wfn.core_centers]
+        zero = np.zeros(len(wfn.core_exponents), dtype=int)
+        self.core = [
+            _factors(x, centers[:, k], wfn.core_exponents, zero)
+            for k, x in enumerate(self.axes)
+        ]
+
+    def plane(self, i):
+        """Orbitals (orbital, y, z) at x number *i* and their first derivatives."""
+        (fx, dx), (fy, dy), (fz, dz) = self.factors
+        size = np.maximum(np.abs(fx[:, i]), np.abs(dx[:, i]))
+        used = np.flatnonzero(size > 1e-12)
+        weights = self.wfn.coefficients[:, used]
+        fy, dy, fz, dz = (f[used] for f in (fy, dy, fz, dz))
+
+        def product(x, y, z):
+            left = (weights * x[used, i])[:, :, None] * y[None]
+            return np.matmul(left.transpose(0, 2, 1), z)
+
+        return [
+            product(x, y, z)
+            for x, y, z in ((fx, fy, fz), (dx, fy, fz), (fx, dy, fz), (fx, fy, dz))
+        ]
+
+    def core_plane(self, i):
+        """Core density (y, z) at x number *i* and its first derivatives."""
+        (fx, dx), (fy, dy), (fz, dz) = self.core
+        c = self.wfn.core_coefficients
+        return [
+            (y * (c * x[:, i])[:, None]).T @ z
+            for x, y, z in ((fx, fy, fz), (dx, fy, fz), (fx, dy, fz), (fx, fy, dz))
+        ]
+
+
+def _factors(x, center, alpha, power):
+    """x^l exp(-a x^2) and its derivative, shape (primitive, point)."""
+    d = x[None, :] - center[:, None]
+    a, n = alpha[:, None], power[:, None]
+    gauss = np.where(a * d * d < _GAUSSIAN_CUTOFF, np.exp(-a * d * d), 0.0)
+    lower = np.where(n > 0, d ** np.maximum(n - 1, 0), 0.0)
+    return d**n * gauss, (n * lower - 2 * a * d ** (n + 1)) * gauss
+
+
+def _directions(count):
+    """Unit vectors spread evenly over the sphere (a Fibonacci lattice)."""
+    k = np.arange(count) + 0.5
+    z = 1 - 2 * k / count
+    turn = np.pi * (1 + np.sqrt(5)) * k
+    flat = np.sqrt(1 - z**2)
+    return np.stack([flat * np.cos(turn), flat * np.sin(turn), z], axis=1)
+
+
+class _Field:
+    """The density and its gradient, interpolated from the uniform grid."""
+
+    def __init__(self, grid, report):
+        occ = grid.wfn.occupations
+        n = grid.shape[0]
+        self.low = np.array([a[0] for a in grid.axes])
+        self.shape = np.array(grid.shape)
+        self.spacing = grid.spacing
+        values = np.empty((*grid.shape, 3), dtype=np.float32)
+        rho = np.empty(grid.shape, dtype=np.float32)
+        for i in range(n):
+            report("Calculating the density...", i / n)
+            phi, *first = grid.plane(i)
+            weighted = phi * occ[:, None, None]
+            core, *core_first = grid.core_plane(i)
+            rho[i] = np.einsum("iyz,iyz->yz", weighted, phi) + core
+            for k in range(3):
+                change = 2 * np.einsum("iyz,iyz->yz", weighted, first[k])
+                values[i, :, :, k] = change + core_first[k]
+        self.wfn = grid.wfn
+        self.near = np.where(grid.wfn.charges > 1, _NEAR[1], _NEAR[0])
+        self.values = values.reshape(-1, 3)
+        self.rho = rho.ravel()
+        self.strides = np.array([grid.shape[1] * grid.shape[2], grid.shape[2], 1])
+        near = np.stack(np.meshgrid(*[np.arange(-1, 3)] * 3, indexing="ij"), axis=-1)
+        self.offsets = near.reshape(-1, 3) @ self.strides
+
+    def _cells(self, points):
+        at = (points - self.low) / self.spacing
+        cell = np.clip(at.astype(np.int64), 1, self.shape - 3)
+        return at - cell, cell @ self.strides
+
+    def density(self, points):
+        """The density at the lower corner of the cell of each point."""
+        return self.rho[self._cells(points)[1]]
+
+    def direction(self, points):
+        """Unit vectors uphill at *points*.
+
+        Near the nuclei the grid is too coarse for the interpolation, and there the
+        gradient comes from the wavefunction.
+        """
+        away = np.linalg.norm(points[:, None] - self.wfn.coords[None], axis=2)
+        near = (away < self.near).any(axis=1)
+        out = np.empty((len(points), 3))
+        if near.any():
+            out[near] = self.wfn.gradient(points[near])[1]
+        if not near.all():
+            out[~near] = self._interpolated(points[~near])
+        return out / np.maximum(np.linalg.norm(out, axis=1), 1e-30)[:, None]
+
+    def _interpolated(self, points):
+        """The gradient by cubic interpolation."""
+        t, index = self._cells(points)
+        t = t.astype(np.float32)
+        a, b, c = t + 1, t - 1, t - 2
+        w = np.stack(  # Lagrange polynomials for the nodes -1, 0, 1, 2
+            [-t * b * c / 6, a * b * c / 2, -a * t * c / 2, a * t * b / 6], axis=2
+        )
+        weights = w[:, 0, :, None, None] * w[:, 1, None, :, None] * w[:, 2, None, None]
+        nodes = self.values[index[:, None] + self.offsets]
+        return np.matmul(weights.reshape(len(t), 1, -1), nodes)[:, 0]
+
+
+def _capture_radii(wfn, centers, unit):
+    """Radius around each maximum within which the density only falls outward.
+
+    A path uphill that enters such a sphere cannot leave it. Where core electrons are
+    missing the density first rises, and the sphere is one around the shell.
+    """
+    trial = np.arange(0.1, 1.6, 0.1)
+    radii = np.full(len(centers), 0.05)
+    for a, center in enumerate(centers):
+        points = center + trial[:, None, None] * unit[None]
+        grad = wfn.gradient(points.reshape(-1, 3))[1].reshape(points.shape)
+        falls = (np.einsum("rni,ni->rn", grad, unit) < 0).all(axis=1)
+        first = int(falls.argmax())
+        rises = np.flatnonzero(~falls[first:])
+        last = first + (rises[0] if len(rises) else len(falls) - first) - 1
+        if falls[first]:
+            radii[a] = max(0.9 * trial[last], trial[first])
+    return radii
+
+
+def _owner(field, points, centers, radii, check, step=_STEP):
+    """The maximum to which each point belongs, -1 if its path ends nowhere."""
+    x = points.copy()
+    owner = np.full(len(x), -1)
+    active = np.arange(len(x))
+    for _ in range(_MAX_STEPS):
+        away = np.linalg.norm(x[active, None] - centers[None], axis=2)
+        inside = away < radii
+        hit = inside.any(axis=1)
+        owner[active[hit]] = inside[hit].argmax(axis=1)
+        active = active[~hit]
+        if not len(active):
+            break
+        check()
+        at = x[active]
+        # The paths bend more sharply near the nuclei.
+        nearest = away[~hit].min(axis=1)
+        length = step * np.clip(nearest / _NEAR[1], 0.2, 1.0)[:, None]
+        middle = at + 0.5 * length * field.direction(at)
+        x[active] = at + length * field.direction(middle)
+    return owner
+
+
+def _surfaces(field, centers, radii, unit, report):
+    """For each maximum and ray, the radii at which the ray enters or leaves the basin."""
+    owned = []  # maximum, ray, two radii between which the owner changes, first is own
+    for a, center in enumerate(centers):
+        done = 0.5 * a / len(centers)
+
+        def check(done=done):
+            report("Finding the surfaces of the atoms...", done)
+
+        trial = np.concatenate(
+            [np.arange(radii[a], 4.0, 0.25), np.arange(4.0, _REACH + 0.1, 0.5)]
+        )
+        points = center + trial[:, None, None] * unit[None]
+        rho = field.density(points.reshape(-1, 3)).reshape(len(trial), -1)
+        dense = rho > _MIN_DENSITY
+        mine = np.ones(dense.shape, dtype=bool)
+        todo = dense.copy()
+        todo[0] = False
+        mine[todo] = (
+            _owner(field, points[todo], centers, radii, check, _COARSE_STEP) == a
+        )
+        # Beyond the last dense point nothing changes any more.
+        for k in range(1, len(trial)):
+            mine[k] = np.where(dense[k], mine[k], mine[k - 1])
+        row, ray = np.nonzero(mine[1:] != mine[:-1])
+        owned.append(
+            (np.full(len(ray), a), ray, trial[row], trial[row + 1], mine[row, ray])
+        )
+    # The intervals of all maxima are halved together, in fewer and larger steps.
+    a, ray, low, high, first = (np.concatenate(x) for x in zip(*owned))
+    for k in range(_HALVINGS):
+        done = 0.5 + 0.5 * k / _HALVINGS
+
+        def check(done=done):
+            report("Finding the surfaces of the atoms...", done)
+
+        middle = 0.5 * (low + high)
+        at = centers[a] + middle[:, None] * unit[ray]
+        same = (_owner(field, at, centers, radii, check) == a) == first
+        low, high = np.where(same, middle, low), np.where(same, high, middle)
+    crossings = [[[] for _ in unit] for _ in centers]
+    for number, k, r in zip(a, ray, 0.5 * (low + high)):
+        crossings[number][k].append(r)
+    return [[sorted(c) for c in rows] for rows in crossings]
+
+
+def _ray_nodes(crossings, order):
+    """Quadrature nodes, weights and ray numbers for the parts inside the basin."""
+    t, w = np.polynomial.legendre.leggauss(order)
+    t, w = 0.5 * (t + 1), 0.5 * w
+    nodes, weights, rays = [], [], []
+    for ray, ends in enumerate(crossings):
+        ends = [0.0, *ends]
+        if len(ends) % 2:
+            ends.append(_REACH)
+        for low, high in zip(ends[::2], ends[1::2]):
+            cuts = [low, *(c for c in _CUTS if low < c < high), high]
+            for k in range(1, len(cuts)):
+                p, q = cuts[k - 1], cuts[k]
+                r = p + (q - p) * (t**2 if p == 0 else t)
+                jacobian = (q - p) * (2 * t if p == 0 else 1.0)
+                nodes.append(r)
+                weights.append(w * jacobian * r**2)
+                rays.append(np.full(order, ray))
+    return tuple(np.concatenate(x) for x in (nodes, weights, rays))
+
+
+def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
+    """The Basins of *wfn*; *maxima* are the positions of its non-nuclear maxima.
+
+    *rays* start at each maximum, and each part of a ray has *order* points.
+    """
+
+    def check():
+        if wfn.before_chunk is not None:
+            wfn.before_chunk()
+
+    def report(text, fraction):
+        check()
+        if progress is not None:
+            progress(text, fraction)
+
+    field = _Field(_Grid(wfn, _SPACING), report)
+    n_nuclei, n_orb = len(wfn.coords), len(wfn.occupations)
+    centers = np.vstack([wfn.coords, *(np.reshape(m, (1, 3)) for m in maxima)])
+    real = np.concatenate([wfn.charges > 0, np.ones(len(maxima), dtype=bool)])
+    where = np.flatnonzero(real)
+    radii = _capture_radii(wfn, centers[where], _directions(128))
+    electrons, laplacian = np.zeros(len(centers)), np.zeros(len(centers))
+    overlap = np.zeros((len(centers), n_orb, n_orb))
+
+    unit = _directions(rays)
+    crossings = _surfaces(field, centers[where], radii, unit, report)
+    for number, a in enumerate(where):
+        text = f"Integrating basin {number + 1} of {len(where)}..."
+        report(text, number / len(where))
+        r, weight, ray = _ray_nodes(crossings[number], order)
+        points = centers[a] + r[:, None] * unit[ray]
+        weight = weight * 4 * np.pi / rays
+        for k in range(0, len(points), 5000):
+            report(text, (number + k / len(points)) / len(where))
+            part = slice(k, k + 5000)
+            density, second, phi = wfn.values(points[part])
+            electrons[a] += weight[part] @ density
+            laplacian[a] += weight[part] @ second
+            overlap[a] += (phi * weight[part, None]).T @ phi
+    nuclear = np.zeros(len(centers))
+    nuclear[:n_nuclei] = wfn.charges
+    cores = wfn.core_coefficients * (np.pi / wfn.core_exponents) ** 1.5
+    np.add.at(nuclear, wfn.core_centers, cores)
+    return Basins(electrons, nuclear - electrons, laplacian, _sharing(wfn, overlap))
+
+
+def _sharing(wfn, overlap):
+    """Localization indices on the diagonal, delocalization indices elsewhere."""
+    spins = wfn.spin_occupations()
+    if spins is None:
+        return None
+    out = np.zeros((len(overlap), len(overlap)))
+    for occupation in spins:
+        root = np.sqrt(np.maximum(occupation, 0))
+        scaled = overlap * np.sqrt(np.outer(root, root))
+        flat = scaled.reshape(len(overlap), -1)
+        out += flat @ flat.T
+    off = ~np.eye(len(out), dtype=bool)
+    out[off] *= 2
+    return out

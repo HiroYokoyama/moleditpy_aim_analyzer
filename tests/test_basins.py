@@ -1,0 +1,144 @@
+"""Core densities of .wfx files and the integration of atomic basins."""
+
+import os
+
+import numpy as np
+import pytest
+
+from qtaim_analyzer import project, report
+from qtaim_analyzer.basins import integrate
+from qtaim_analyzer.topology import analyze
+from qtaim_analyzer.wavefunction import WfnError, parse_wfx, read_wfn
+
+FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
+
+
+def load(name):
+    return read_wfn(os.path.join(FOLDER, name))
+
+
+@pytest.fixture(scope="module")
+def water():
+    wfn = load("h2o_631gd.wfn")
+    return wfn, integrate(wfn, rays=500)
+
+
+@pytest.fixture(scope="module")
+def iodide():
+    wfn = load("gaussian_hi_ecp.wfx")
+    return wfn, integrate(wfn, rays=300)
+
+
+def test_wfx_and_wfn_of_orca_agree():
+    """ORCA writes some closing tags of the .wfx file behind the last number."""
+    one, two = load("h2o_def2svp.wfx"), load("h2o_def2svp.wfn")
+    points = one.coords[0] + np.random.default_rng(2).normal(size=(50, 3))
+    for a, b in zip(one.derivatives(points), two.derivatives(points)):
+        np.testing.assert_allclose(a, b, rtol=1e-5, atol=1e-6)
+    assert one.symbols == two.symbols == ["O", "H", "H"]
+
+
+def test_core_density_replaces_the_missing_electrons():
+    wfn = load("gaussian_hi_ecp.wfx")
+    assert wfn.electrons == pytest.approx(26, abs=1e-6)
+    assert wfn.all_electrons == pytest.approx(54, abs=1e-3)  # 28 of iodine
+    assert wfn.missing_cores() == []
+    points = wfn.coords[1] + np.random.default_rng(4).normal(size=(40, 3))
+    _, grad, hess, _ = wfn.derivatives(points)
+    np.testing.assert_allclose(wfn.gradient(points)[1], grad, rtol=1e-9)
+    h = 1e-4
+    for k, e in enumerate(np.eye(3) * h):
+        slope = (wfn.density(points + e) - wfn.density(points - e)) / (2 * h)
+        np.testing.assert_allclose(slope, grad[:, k], rtol=1e-4, atol=1e-5)
+        bend = (wfn.gradient(points + e)[1] - wfn.gradient(points - e)[1]) / (2 * h)
+        np.testing.assert_allclose(bend, hess[:, k], rtol=1e-4, atol=1e-4)
+    wfn.core_coefficients = 0 * wfn.core_coefficients
+    assert wfn.missing_cores() == [1]
+
+
+def test_values_match_the_derivatives():
+    wfn = load("gaussian_h2o_ccpvqz.wfn")
+    points = np.random.default_rng(5).normal(size=(300, 3))
+    rho, _, hess, _ = wfn.derivatives(points)
+    density, laplacian, phi = wfn.values(points)
+    np.testing.assert_allclose(density, rho, rtol=1e-12)
+    np.testing.assert_allclose(laplacian, np.trace(hess, axis1=1, axis2=2), atol=1e-8)
+    np.testing.assert_allclose(phi**2 @ wfn.occupations, rho, rtol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        ("<Primitive Exponents>", "<Something Else>"),
+        ("</Primitive Types>", ""),
+        ("<Number of Nuclei>\n 2", "<Number of Nuclei>\n 3"),
+    ],
+)
+def test_damaged_wfx_is_refused(old, new):
+    with open(os.path.join(FOLDER, "gaussian_hi_ecp.wfx"), encoding="utf-8") as handle:
+        text = handle.read()
+    assert old in text
+    with pytest.raises(WfnError):
+        parse_wfx(text.replace(old, new))
+
+
+def test_basins_of_water(water):
+    _, basins = water
+    assert basins.electrons.sum() == pytest.approx(10, abs=2e-3)
+    # The value to which more rays, points and shorter steps converge.
+    np.testing.assert_allclose(basins.charges, [-1.1651, 0.5826, 0.5826], atol=2e-3)
+    np.testing.assert_allclose(basins.laplacian, 0, atol=5e-3)
+    shared = basins.delocalization
+    np.testing.assert_allclose(shared, shared.T, atol=1e-12)
+    # A single determinant: every electron is either localized or shared.
+    total = basins.localization + (shared.sum(axis=1) - basins.localization) / 2
+    np.testing.assert_allclose(total, basins.electrons, atol=2e-3)
+
+
+def test_basins_with_core_density(iodide):
+    wfn, basins = iodide
+    assert basins.electrons.sum() == pytest.approx(wfn.all_electrons, abs=5e-3)
+    assert basins.charges.sum() == pytest.approx(0, abs=5e-3)
+    assert basins.charges[0] == pytest.approx(-0.115, abs=5e-3)
+
+
+def test_open_shell_is_split_by_spin():
+    wfn = load("ch2_triplet.wfn")
+    basins = integrate(wfn, rays=200)
+    alpha, beta = wfn.spin_occupations()
+    assert (alpha.sum(), beta.sum()) == (5, 3)
+    shared = basins.delocalization
+    total = (np.diag(shared) + shared.sum(axis=1)) / 2
+    np.testing.assert_allclose(total, basins.electrons, atol=5e-3)
+
+
+def test_cancelling(water):
+    class Stop(Exception):
+        pass
+
+    def progress(text, _fraction):
+        if "surfaces" in text:
+            raise Stop
+
+    with pytest.raises(Stop):
+        integrate(water[0], rays=50, progress=progress)
+
+
+def test_tables_and_project(water):
+    wfn, basins = water
+    topology = analyze(wfn)
+    rows = report.atom_rows(wfn, basins)
+    assert [r[0] for r in rows] == ["O1", "H2", "H3"]
+    pairs = report.pair_rows(wfn, topology, basins)
+    assert pairs[0][0] == "O1" and float(pairs[0][2]) == pytest.approx(0.667, abs=5e-3)
+    assert report.table_csv(report.ATOM_COLUMNS, rows).count("\n") == 4
+    data = project.pack(wfn, topology, basins)
+    molecule, _, again = project.unpack(data)
+    np.testing.assert_allclose(again.charges, basins.charges, atol=1e-7)
+    np.testing.assert_allclose(again.delocalization, basins.delocalization, atol=1e-5)
+    assert molecule.all_electrons == pytest.approx(10)
+    del data["basins"], data["all_electrons"]  # as written by 0.2.0
+    assert project.unpack(data)[2] is None
+    data["basins"] = {"electrons": [1.0]}
+    with pytest.raises(ValueError):
+        project.unpack(data)
