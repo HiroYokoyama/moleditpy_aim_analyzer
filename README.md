@@ -76,6 +76,10 @@ gradient path of ρ crosses, and integrates over each. Water takes a few seconds
 | Integral of Laplacian | Zero for an exact basin; shows the error of its surface |
 | Delocalization | Electrons shared by two atoms (delocalization index), from 0.01 on |
 
+![Water dimer with the charges of its atoms](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/atoms.png)
+
+*Water dimer: electrons, charges and localization indices of the atoms.*
+
 Charges are accurate to about 0.002. The line under the table compares the sum of the electrons
 with the molecule.
 

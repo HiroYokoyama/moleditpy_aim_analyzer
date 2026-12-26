@@ -542,3 +542,11 @@ def test_integration_of_the_atoms(context, qapp, tmp_path, monkeypatch):
     assert window.basins is None and window.atom_table.rowCount() == 0
     window = reload(context, qapp, state, context.current_molecule)
     assert window.basins is not None and window.atom_table.rowCount() == 3
+
+
+def test_core_electrons_of_a_wfx_file_are_named(context, qapp):
+    open_file(context, os.path.join(FOLDER, "gaussian_hi_ecp.wfx"))
+    window = context.windows[plugin.WINDOW_ID]
+    assert "26 and 28 core electrons" in window.file_label.text()
+    calculate_and_wait(window, qapp)
+    assert "lacks" not in window.status.text()

@@ -495,9 +495,11 @@ class AimDialog(QDialog):
         self._forget_results()
         self.calculate_button.setEnabled(True)
         self.map_button.setEnabled(True)
+        cores = wfn.all_electrons - wfn.electrons
+        extra = f" and {cores:.0f} core electrons" if cores > 0.5 else " electrons"
         self.file_label.setText(
             f"{name}: {len(wfn.symbols)} atoms, "
-            f"{wfn.electrons:g} electrons. All values are in atomic units."
+            f"{wfn.electrons:g}{extra}. All values are in atomic units."
         )
         try:
             self.show_molecule()

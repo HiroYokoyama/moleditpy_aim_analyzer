@@ -268,18 +268,19 @@ def _ray_nodes(crossings, order):
     t, w = np.polynomial.legendre.leggauss(order)
     t, w = 0.5 * (t + 1), 0.5 * w
     nodes, weights, rays = [], [], []
-    for k, ends in enumerate(crossings):
+    for ray, ends in enumerate(crossings):
         ends = [0.0, *ends]
         if len(ends) % 2:
             ends.append(_REACH)
         for low, high in zip(ends[::2], ends[1::2]):
             cuts = [low, *(c for c in _CUTS if low < c < high), high]
-            for p, q in zip(cuts[:-1], cuts[1:]):
+            for k in range(1, len(cuts)):
+                p, q = cuts[k - 1], cuts[k]
                 r = p + (q - p) * (t**2 if p == 0 else t)
                 jacobian = (q - p) * (2 * t if p == 0 else 1.0)
                 nodes.append(r)
                 weights.append(w * jacobian * r**2)
-                rays.append(np.full(order, k))
+                rays.append(np.full(order, ray))
     return tuple(np.concatenate(x) for x in (nodes, weights, rays))
 
 
