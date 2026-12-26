@@ -1,0 +1,266 @@
+"""Critical points of the electron density and the bond paths between atoms.
+
+No Qt here. Atomic units throughout.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from itertools import combinations
+
+import numpy as np
+
+KINDS = {-3: "NCP", -1: "BCP", 1: "RCP", 3: "CCP"}
+KIND_NAMES = {
+    "NCP": "Nuclear",
+    "BCP": "Bond",
+    "RCP": "Ring",
+    "CCP": "Cage",
+}
+#: A maximum this close to a nucleus is the nucleus itself.
+_NUCLEUS_RADIUS = 0.1
+_SAME_POINT = 0.01
+_MIN_DENSITY = 1e-6
+_PAIR_RANGE = 12.0
+_TRIPLE_RANGE = 7.0
+
+
+@dataclass
+class CriticalPoint:
+    """One critical point, with the local properties usually reported for it."""
+
+    kind: str
+    position: np.ndarray
+    rho: float
+    laplacian: float
+    eigenvalues: np.ndarray
+    kinetic: float  # Lagrangian kinetic energy density G
+    name: str = ""  # kind and number, e.g. BCP1
+    axis: np.ndarray = None  # direction of the bond path at a bond critical point
+    atoms: tuple = ()
+    paths: list = field(default_factory=list)
+
+    @property
+    def potential(self):
+        """Potential energy density V, by the local virial theorem."""
+        return 0.25 * self.laplacian - 2 * self.kinetic
+
+    @property
+    def energy(self):
+        """Total energy density H = G + V."""
+        return self.kinetic + self.potential
+
+    @property
+    def ellipticity(self):
+        """lambda1 / lambda2 - 1, defined for bond critical points only."""
+        if self.kind != "BCP":
+            return None
+        return float(self.eigenvalues[0] / self.eigenvalues[1] - 1)
+
+    @property
+    def path_length(self):
+        """Length of the bond path, or None if it was not followed to two atoms."""
+        if len(self.paths) != 2:
+            return None
+        return float(
+            sum(np.linalg.norm(np.diff(p, axis=0), axis=1).sum() for p in self.paths)
+        )
+
+
+@dataclass
+class Topology:
+    """Critical points of one molecule and whether the set is consistent."""
+
+    points: list
+    n_nuclei: int
+
+    def of_kind(self, kind):
+        return [p for p in self.points if p.kind == kind]
+
+    @property
+    def counts(self):
+        """Numbers of nuclear (with non-nuclear maxima), bond, ring and cage points."""
+        return (
+            self.n_nuclei + len(self.of_kind("NCP")),
+            *(len(self.of_kind(k)) for k in ("BCP", "RCP", "CCP")),
+        )
+
+    @property
+    def euler(self):
+        """n - b + r - c, which is 1 for a complete set (Poincare-Hopf)."""
+        n, b, r, c = self.counts
+        return n - b + r - c
+
+    @property
+    def complete(self):
+        return self.euler == 1
+
+
+def _newton(wfn, points, steps=80):
+    """Stationary points reached from *points* by damped Newton steps."""
+    x = np.array(points, dtype=float)
+    low = wfn.coords.min(axis=0) - 6.0
+    high = wfn.coords.max(axis=0) + 6.0
+    found = []
+    for _ in range(steps):
+        if not len(x):
+            break
+        rho, grad, hess, _ = wfn.derivatives(x)
+        values, vectors = np.linalg.eigh(hess)
+        safe = np.where(np.abs(values) < 1e-12, 1e-12, values)
+        step = -np.einsum(
+            "nij,nj->ni", vectors, np.einsum("nji,nj->ni", vectors, grad) / safe
+        )
+        length = np.linalg.norm(step, axis=1)
+        done = length < 1e-7
+        found.append(x[done & (rho > _MIN_DENSITY)])
+        x = x + step * np.minimum(1.0, 0.25 / np.maximum(length, 1e-30))[:, None]
+        inside = ((x > low) & (x < high)).all(axis=1)
+        x = x[~done & inside & (rho > _MIN_DENSITY * 1e-2)]
+    return np.concatenate(found) if found else np.zeros((0, 3))
+
+
+def _merge(wfn, known, new):
+    """*known* with the points of *new* that are neither in it nor at a nucleus."""
+    points = list(known)
+    for x in new:
+        if np.linalg.norm(wfn.coords - x, axis=1).min() < _NUCLEUS_RADIUS:
+            continue
+        if points and np.linalg.norm(np.array(points) - x, axis=1).min() < _SAME_POINT:
+            continue
+        points.append(x)
+    return points
+
+
+def _atom_seeds(coords):
+    """Points on the lines between atoms and the centres of atom triples."""
+    n = len(coords)
+    dist = np.linalg.norm(coords[:, None] - coords[None], axis=2)
+    seeds = [
+        coords[i] + t * (coords[j] - coords[i])
+        for i, j in combinations(range(n), 2)
+        if dist[i, j] < _PAIR_RANGE
+        for t in ((0.25, 0.5, 0.75) if dist[i, j] < _TRIPLE_RANGE else (0.5,))
+    ]
+    near = [
+        np.flatnonzero((dist[i] < _TRIPLE_RANGE) & (np.arange(n) > i)) for i in range(n)
+    ]
+    seeds += [
+        (coords[i] + coords[j] + coords[k]) / 3
+        for i in range(n)
+        for j, k in combinations(near[i], 2)
+        if dist[j, k] < _TRIPLE_RANGE
+    ]
+    return np.array(seeds).reshape(-1, 3)
+
+
+def _grid_seeds(coords, spacing=0.8, margin=2.0):
+    """A regular grid over the molecule, for what the atom seeds missed."""
+    low, high = coords.min(axis=0) - margin, coords.max(axis=0) + margin
+    axes = [np.arange(a, b + spacing, spacing) for a, b in zip(low, high)]
+    grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
+    nearest = np.min([np.linalg.norm(grid - c, axis=1) for c in coords], axis=0)
+    return grid[(nearest < 5.0) & (nearest > 0.5)]
+
+
+def _classify(wfn, positions):
+    points = []
+    if not len(positions):
+        return points
+    rho, _, hess, kinetic = wfn.derivatives(np.array(positions))
+    values, vectors = np.linalg.eigh(hess)
+    for x, r, val, vec, g in zip(positions, rho, values, vectors, kinetic):
+        if np.abs(val).min() < 1e-8:
+            continue  # degenerate: not a point of rank three
+        kind = KINDS[int(np.sign(val).sum())]
+        axis = vec[:, 2] if kind == "BCP" else None
+        points.append(
+            CriticalPoint(kind, x, float(r), float(val.sum()), val, float(g), axis=axis)
+        )
+    return points
+
+
+def _trace(wfn, starts, attractors, step=0.04, limit=1500):
+    """Follow the density uphill from *starts*; (path, attractor index or None) each."""
+    x = np.array(starts, dtype=float)
+    paths = [[p.copy()] for p in x]
+    ends = [None] * len(x)
+    active = np.arange(len(x))
+
+    def direction(at):
+        grad = wfn.gradient(at)[1]
+        return grad / np.maximum(np.linalg.norm(grad, axis=1), 1e-30)[:, None]
+
+    for _ in range(limit):
+        if not len(active):
+            break
+        at = x[active]
+        k1 = direction(at)
+        k2 = direction(at + 0.5 * step * k1)
+        k3 = direction(at + 0.5 * step * k2)
+        k4 = direction(at + step * k3)
+        at = at + step / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+        x[active] = at
+        dist = np.linalg.norm(at[:, None] - attractors[None], axis=2)
+        hit = dist.min(axis=1) < 2 * step
+        for row, index in enumerate(active):
+            paths[index].append(at[row].copy())
+            if hit[row]:
+                ends[index] = int(dist[row].argmin())
+                paths[index].append(attractors[ends[index]].copy())
+        active = active[~hit]
+    return [(np.array(p), e) for p, e in zip(paths, ends)]
+
+
+def _bond_paths(wfn, points):
+    bonds = [p for p in points if p.kind == "BCP"]
+    if not bonds:
+        return
+    maxima = [p.position for p in points if p.kind == "NCP"]
+    attractors = np.vstack([wfn.coords] + [m[None] for m in maxima])
+    starts = [b.position + s * 0.02 * b.axis for b in bonds for s in (-1, 1)]
+    traced = _trace(wfn, starts, attractors)
+    for bond, first, second in zip(bonds, traced[::2], traced[1::2]):
+        halves = [
+            (np.vstack([bond.position, path]), end) for path, end in (first, second)
+        ]
+        if any(end is None for _, end in halves):
+            continue
+        halves.sort(key=lambda half: half[1])
+        bond.paths = [path for path, _ in halves]
+        bond.atoms = tuple(end for _, end in halves)
+
+
+def analyze(wfn, progress=None):
+    """Find the critical points and bond paths of *wfn*."""
+
+    def report(text):
+        if progress is not None:
+            progress(text)
+
+    real = wfn.charges > 0  # ghost atoms are no maxima
+    n_nuclei = int(real.sum())
+    report("Searching between the atoms...")
+    positions = _merge(wfn, [], _newton(wfn, _atom_seeds(wfn.coords)))
+    points = _classify(wfn, positions)
+    rings = [p.position for p in points if p.kind == "RCP"]
+    if len(rings) > 1:
+        report("Searching between the rings...")
+        seeds = [(a + b) / 2 for a, b in combinations(rings, 2)] + [
+            np.mean(rings, axis=0)
+        ]
+        positions = _merge(wfn, positions, _newton(wfn, seeds))
+        points = _classify(wfn, positions)
+    if not Topology(points, n_nuclei).complete:
+        report("Searching on a grid...")
+        positions = _merge(wfn, positions, _newton(wfn, _grid_seeds(wfn.coords)))
+        points = _classify(wfn, positions)
+    report("Following the bond paths...")
+    _bond_paths(wfn, points)
+    order = list(KIND_NAMES)
+    points.sort(key=lambda p: (order.index(p.kind), p.atoms or (10**9,), -p.rho))
+    numbers = dict.fromkeys(KIND_NAMES, 0)
+    for point in points:
+        numbers[point.kind] += 1
+        point.name = f"{point.kind}{numbers[point.kind]}"
+    return Topology(points, n_nuclei)

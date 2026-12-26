@@ -1,0 +1,19 @@
+{
+  "source": "aim_analyzer/__init__.py",
+  "title": "AIM Analyzer",
+  "package": "aim_analyzer",
+  "archive": "aim_analyzer_{version}.zip",
+  "assets": [
+    "aim_analyzer_{version}.zip"
+  ],
+  "include": [
+    "README.md",
+    "LICENSE",
+    "COPYING",
+    "LICENSING.md"
+  ],
+  "exclude": [
+    "*/__pycache__/*",
+    "*/.git/*"
+  ]
+}

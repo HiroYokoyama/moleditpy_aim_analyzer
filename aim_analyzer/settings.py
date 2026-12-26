@@ -1,0 +1,124 @@
+"""How the critical points and bond paths are drawn, kept in settings.json.
+
+Folder plugins must use exactly ``settings.json``: the Plugin Installer keeps only
+that name when it replaces the folder on an update.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+import re
+
+_LOG = logging.getLogger(__name__)
+SETTINGS_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "settings.json"
+)
+
+DEFAULTS = {
+    "molecule": "aim",
+    "atom_radius": 0.14,
+    "stick_radius": 0.05,
+    "color_atoms": "#808080",
+    "color_sticks": "#ffffff",
+    "stick_opacity": 0.35,
+    "molecule_opacity": 0.25,
+    "show_BCP": True,
+    "show_RCP": True,
+    "show_CCP": True,
+    "show_paths": True,
+    "color_BCP": "#2ca02c",
+    "color_RCP": "#d62728",
+    "color_CCP": "#1f77b4",
+    "color_paths": "#ff7f0e",
+    "color_selected": "#ffe000",
+    "point_radius": 0.09,
+    "path_radius": 0.03,
+    "opacity": 1.0,
+    "dash_weak": True,
+    "weak_rho": 0.05,
+    "label_BCP": False,
+    "label_RCP": False,
+    "label_CCP": False,
+    "label_content": "name",
+    "label_decimals": 3,
+    "label_size": 16,
+    "label_bold": True,
+    "color_label": "#000000",
+}
+#: What a label can say, and how the settings window calls it.
+LABEL_CONTENTS = {
+    "name": "Name",
+    "rho": "ρ",
+    "laplacian": "∇²ρ",
+    "ellipticity": "Ellipticity",
+    "energy": "H",
+    "name_rho": "Name and ρ",
+}
+LIMITS = {
+    "point_radius": (0.02, 0.5),
+    "path_radius": (0.005, 0.2),
+    "opacity": (0.05, 1.0),
+    "molecule_opacity": (0.05, 0.95),
+    "atom_radius": (0.02, 1.0),
+    "stick_radius": (0.01, 0.5),
+    "stick_opacity": (0.05, 1.0),
+    "weak_rho": (0.0, 1.0),
+    "label_decimals": (1, 6),
+    "label_size": (6, 72),
+}
+#: How the molecule itself is shown.
+MOLECULE_MODES = {
+    "aim": "AIM model",  # small atoms and thin sticks, drawn by this plugin
+    "normal": "Normal",  # as the host draws it, here and below
+    "translucent": "Translucent",
+    "hidden": "Hidden",
+}
+CHOICES = {"label_content": LABEL_CONTENTS, "molecule": MOLECULE_MODES}
+
+
+def sanitize(data):
+    """The defaults with the valid entries of *data*; numbers are clamped."""
+    out = dict(DEFAULTS)
+    if not isinstance(data, dict):
+        return out
+    for key, default in DEFAULTS.items():
+        value = data.get(key)
+        if isinstance(default, bool):
+            if isinstance(value, bool):
+                out[key] = value
+        elif key in CHOICES:
+            if isinstance(value, str) and value in CHOICES[key]:
+                out[key] = value
+        elif isinstance(default, str):
+            if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                out[key] = value.lower()
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            low, high = LIMITS[key]
+            if not math.isnan(value):
+                out[key] = type(default)(min(max(value, low), high))
+    return out
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as handle:
+            return sanitize(json.load(handle))
+    except FileNotFoundError:
+        return dict(DEFAULTS)
+    except (OSError, ValueError) as exc:
+        _LOG.warning("AIM Analyzer: ignoring unreadable %s: %s", SETTINGS_FILE, exc)
+        return dict(DEFAULTS)
+
+
+def save_settings(settings):
+    """Write *settings*, replacing the file only once the new one is complete."""
+    temporary = SETTINGS_FILE + ".tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(sanitize(settings), handle, indent=2)
+        os.replace(temporary, SETTINGS_FILE)
+    except OSError as exc:
+        _LOG.warning("AIM Analyzer: saving %s failed: %s", SETTINGS_FILE, exc)

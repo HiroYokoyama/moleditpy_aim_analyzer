@@ -1,0 +1,136 @@
+"""The density and its derivatives, against ORCA's own output for the same jobs."""
+
+import csv
+import os
+import re
+
+import numpy as np
+import pytest
+
+from aim_analyzer.wavefunction import WfnError, parse_wfn, read_wfn
+
+FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
+SYSTEMS = ["h2o_631gd", "h2o_ccpvqz", "benzene", "cubane", "water_dimer", "ch2_triplet"]
+
+
+def text_of(name):
+    with open(os.path.join(FOLDER, name), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def load(name):
+    return read_wfn(os.path.join(FOLDER, name + ".wfn"))
+
+
+def molecular_grid(coords, radial=60, polar=24, azimuthal=48):
+    """Points and weights of a Becke-partitioned product grid."""
+    t, wt = np.polynomial.legendre.leggauss(radial)
+    r, wr = (1 + t) / (1 - t), wt * 2 / (1 - t) ** 2
+    u, wu = np.polynomial.legendre.leggauss(polar)
+    f = 2 * np.pi * np.arange(azimuthal) / azimuthal
+    s = np.sqrt(1 - u**2)
+    sphere = np.stack(
+        [
+            np.outer(s, np.cos(f)),
+            np.outer(s, np.sin(f)),
+            np.outer(u, np.ones(azimuthal)),
+        ],
+        -1,
+    ).reshape(-1, 3)
+    ws = np.repeat(wu, azimuthal) * 2 * np.pi / azimuthal
+    local = (r[:, None, None] * sphere).reshape(-1, 3)
+    volume = (wr * r**2)[:, None] * ws
+    apart = np.linalg.norm(coords[:, None] - coords[None], axis=2)
+    points, weights = [], []
+    for a, center in enumerate(coords):
+        x = center + local
+        dist = np.linalg.norm(x[:, None] - coords, axis=2)
+        cell = np.ones_like(dist)
+        for i in range(len(coords)):
+            for j in range(len(coords)):
+                if i != j:
+                    mu = (dist[:, i] - dist[:, j]) / apart[i, j]
+                    for _ in range(3):
+                        mu = 1.5 * mu - 0.5 * mu**3
+                    cell[:, i] *= 0.5 * (1 - mu)
+        points.append(x)
+        weights.append(volume.ravel() * cell[:, a] / cell.sum(axis=1))
+    return np.concatenate(points), np.concatenate(weights)
+
+
+@pytest.mark.parametrize(
+    "name", ["h2o_631gd", "h2o_ccpvqz", "water_dimer", "ch2_triplet"]
+)
+def test_integrals_match_orca(name):
+    """The integral of rho is the electron count, that of G ORCA's kinetic energy."""
+    wfn = load(name)
+    points, weights = molecular_grid(wfn.coords)
+    rho, _, hessian, kinetic = wfn.derivatives(points)
+    printed = float(
+        re.search(r"Kinetic Energy\s*:\s*(\S+) Eh", text_of(name + ".out"))[1]
+    )
+    assert weights @ rho == pytest.approx(wfn.electrons, abs=1e-3)
+    assert weights @ kinetic == pytest.approx(printed, rel=1e-4)
+    # The Laplacian of a density that vanishes at infinity integrates to zero.
+    assert weights @ np.trace(hessian, axis1=1, axis2=2) == pytest.approx(0, abs=0.05)
+
+
+def test_density_matches_orca_molden_file():
+    """Values evaluated from the .molden.input that orca_2mkl wrote for the same job."""
+    rows = list(csv.DictReader(text_of("orca_molden_density.csv").splitlines()))
+    for name in SYSTEMS:
+        mine = [r for r in rows if r["system"] == name]
+        assert len(mine) == 60
+        points = np.array([[float(r[k]) for k in "xyz"] for r in mine])
+        expected = np.array([float(r["rho"]) for r in mine])
+        np.testing.assert_allclose(load(name).density(points), expected, rtol=1e-6)
+
+
+@pytest.mark.parametrize("name", ["h2o_ccpvqz", "ch2_triplet"])
+def test_derivatives_match_finite_differences(name):
+    wfn = load(name)
+    rng = np.random.default_rng(3)
+    points = wfn.coords[rng.integers(len(wfn.coords), size=200)] + rng.normal(
+        size=(200, 3)
+    )
+    points = points[
+        np.linalg.norm(points[:, None] - wfn.coords, axis=2).min(axis=1) > 0.4
+    ]
+    _, grad, hess, _ = wfn.derivatives(points)
+    np.testing.assert_allclose(wfn.gradient(points)[1], grad, atol=1e-12)
+    h = 1e-4
+    for k, e in enumerate(np.eye(3) * h):
+        slope = (wfn.density(points + e) - wfn.density(points - e)) / (2 * h)
+        np.testing.assert_allclose(slope, grad[:, k], atol=1e-5)
+        bend = (wfn.gradient(points + e)[1] - wfn.gradient(points - e)[1]) / (2 * h)
+        np.testing.assert_allclose(bend, hess[:, k], atol=1e-4)
+
+
+def test_missing_core_electrons_are_noticed():
+    wfn = load("h2o_631gd")
+    assert wfn.missing_cores() == []
+    wfn.occupations[0] = 0.0  # the oxygen 1s orbital
+    assert wfn.missing_cores() == [0]
+
+
+def test_touching_assignment_columns():
+    """From centre 100 on, the I3 columns have no blanks between them."""
+    from aim_analyzer.wavefunction import _integers
+
+    line = "CENTRE ASSIGNMENTS  " + " 99100101102"
+    assert _integers([line], 4, 102).tolist() == [99, 100, 101, 102]
+    line = "CENTRE ASSIGNMENTS  " + "100101102"
+    assert _integers([line], 3, 102).tolist() == [100, 101, 102]
+
+
+def test_damaged_files_are_refused():
+    text = text_of("h2o_631gd.wfn")
+    lines = text.splitlines()
+    for broken in (
+        "nothing",
+        "\n".join(lines[: len(lines) // 2]),
+        text.replace("TYPE ASSIGNMENTS      1", "TYPE ASSIGNMENTS     36", 1),
+        "\n".join(x for k, x in enumerate(lines) if k != 3),
+    ):
+        with pytest.raises(WfnError):
+            parse_wfn(broken)

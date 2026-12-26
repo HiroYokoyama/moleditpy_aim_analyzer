@@ -1,0 +1,690 @@
+"""The AIM Analyzer window and its overlay in the 3D view."""
+
+from __future__ import annotations
+
+import logging
+import os
+
+import numpy as np
+from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtGui import QColor, qGray
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+)
+
+from . import report, settings
+from .topology import analyze
+from .wavefunction import BOHR_TO_ANGSTROM, WfnError, read_wfn
+
+_LOG = logging.getLogger(__name__)
+_LAYERS = {"BCP": "Bond", "RCP": "Ring", "CCP": "Cage", "paths": "Bond paths"}
+_ACTORS = [
+    *("aim_" + name for name in (*_LAYERS, "NCP", "selected", "atoms", "sticks")),
+    "aim_labels-labels",  # the names pyvista gives to the parts of "aim_labels"
+    "aim_labels-points",
+]
+_POLL_MS = 250
+_DASH = 0.12  # angstrom
+
+
+class AnalysisWorker(QThread):
+    """Runs the search off the UI thread."""
+
+    progress = Signal(str)
+    succeeded = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, wfn, parent=None):
+        super().__init__(parent)
+        self._wfn = wfn
+
+    def run(self):
+        try:
+            result = analyze(self._wfn, self.progress.emit)
+        except Exception as exc:  # noqa: BLE001 - a thread must not die silently
+            _LOG.exception("AIM Analyzer: the critical point search failed")
+            self.failed.emit(str(exc))
+            return
+        self.succeeded.emit(result)
+
+
+def build_molecule(wfn):
+    """An RDKit molecule with the geometry of *wfn*, connected by distance."""
+    from rdkit import Chem
+    from rdkit.Chem import rdDetermineBonds
+    from rdkit.Geometry import Point3D
+
+    mol = Chem.RWMol()
+    conformer = Chem.Conformer(len(wfn.symbols))
+    table = Chem.GetPeriodicTable()
+    for index, (symbol, xyz) in enumerate(
+        zip(wfn.symbols, wfn.coords * BOHR_TO_ANGSTROM)
+    ):
+        try:
+            number = table.GetAtomicNumber(symbol)
+        except RuntimeError:
+            number = 0  # a ghost atom or an unknown label is shown as a dummy
+        atom = Chem.Atom(number)
+        atom.SetNoImplicit(True)
+        mol.AddAtom(atom)
+        conformer.SetAtomPosition(index, Point3D(*map(float, xyz)))
+    mol.AddConformer(conformer)
+    if all(atom.GetAtomicNum() for atom in mol.GetAtoms()):
+        rdDetermineBonds.DetermineConnectivity(mol)
+    result = mol.GetMol()
+    result.UpdatePropertyCache(strict=False)
+    Chem.FastFindRings(result)
+    return result
+
+
+def same_geometry(first, second, tolerance=0.01):
+    """Whether two molecules have the same atoms in the same places (angstrom)."""
+    if first.GetNumAtoms() != second.GetNumAtoms() or not second.GetNumConformers():
+        return False
+    if any(
+        a.GetAtomicNum() != b.GetAtomicNum()
+        for a, b in zip(first.GetAtoms(), second.GetAtoms())
+    ):
+        return False
+    shift = first.GetConformer().GetPositions() - second.GetConformer().GetPositions()
+    return bool(abs(shift).max() < tolerance)
+
+
+class DrawingSettingsDialog(QDialog):
+    """Appearance of the overlay; every change is drawn and saved at once."""
+
+    changed = Signal(dict)
+
+    def __init__(self, values, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("AIM Drawing Settings")
+        self.values = dict(values)
+        self.colors, self.spins, self.checks = {}, {}, {}
+        layout = QVBoxLayout(self)
+
+        form = self._group(layout, "Points and paths")
+        for key, text in _LAYERS.items():
+            self._color(form, "color_" + key, f"{text} color:")
+        self._color(form, "color_selected", "Selected point color:")
+        self._spin(form, "point_radius", "Point radius (Å):", 0.01, 3)
+        self._spin(form, "path_radius", "Path radius (Å):", 0.005, 3)
+        self._spin(form, "opacity", "Opacity:", 0.05, 2)
+        self._check(form, "dash_weak", "Dashed paths for weak bonds")
+        self._spin(form, "weak_rho", "Weak if ρ is below (a.u.):", 0.01, 3)
+
+        form = self._group(layout, "Molecule")
+        self._color(form, "color_atoms", "AIM model, atom color:")
+        self._spin(form, "atom_radius", "AIM model, atom radius (Å):", 0.01, 3)
+        self._color(form, "color_sticks", "AIM model, stick color:")
+        self._spin(form, "stick_radius", "AIM model, stick radius (Å):", 0.01, 3)
+        self._spin(form, "stick_opacity", "AIM model, stick opacity:", 0.05, 2)
+        self._spin(form, "molecule_opacity", "Translucent, opacity:", 0.05, 2)
+
+        form = self._group(layout, "Labels")
+        self._check(form, "label_BCP", "Bond critical points")
+        self._check(form, "label_RCP", "Ring critical points")
+        self._check(form, "label_CCP", "Cage critical points")
+        self.content = QComboBox()
+        for key, text in settings.LABEL_CONTENTS.items():
+            self.content.addItem(text, key)
+        self.content.currentIndexChanged.connect(
+            lambda _: self.set_value("label_content", self.content.currentData())
+        )
+        form.addRow("Text:", self.content)
+        self._spin(form, "label_decimals", "Decimals:", 1, 0)
+        self._spin(form, "label_size", "Font size:", 1, 0)
+        self._check(form, "label_bold", "Bold")
+        self._color(form, "color_label", "Text color:")
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        reset = buttons.addButton("Defaults", QDialogButtonBox.ButtonRole.ResetRole)
+        reset.clicked.connect(self.reset)
+        buttons.rejected.connect(self.close)
+        layout.addWidget(buttons)
+        self.refresh()
+
+    # -- building ---------------------------------------------------------
+
+    @staticmethod
+    def _group(layout, title):
+        box = QGroupBox(title)
+        layout.addWidget(box)
+        return QFormLayout(box)
+
+    def _color(self, form, key, text):
+        button = QPushButton()
+        button.clicked.connect(lambda: self.pick_color(key))
+        self.colors[key] = button
+        form.addRow(text, button)
+
+    def _spin(self, form, key, text, step, decimals):
+        spin = QDoubleSpinBox() if decimals else QSpinBox()
+        if decimals:
+            spin.setDecimals(decimals)
+        spin.setRange(*settings.LIMITS[key])
+        spin.setSingleStep(step)
+        spin.valueChanged.connect(lambda value: self.set_value(key, value))
+        self.spins[key] = spin
+        form.addRow(text, spin)
+
+    def _check(self, form, key, text):
+        check = QCheckBox(text)
+        check.toggled.connect(lambda on: self.set_value(key, on))
+        self.checks[key] = check
+        form.addRow(check)
+
+    # -- values -----------------------------------------------------------
+
+    def refresh(self):
+        """Show the current values without reporting them as changes."""
+        for key, button in self.colors.items():
+            color = self.values[key]
+            text = "black" if qGray(QColor(color).rgb()) > 140 else "white"
+            button.setText(color)
+            button.setStyleSheet(f"background-color: {color}; color: {text}")
+        widgets = [*self.spins.values(), *self.checks.values(), self.content]
+        for widget in widgets:
+            widget.blockSignals(True)
+        for key, spin in self.spins.items():
+            spin.setValue(self.values[key])
+        for key, check in self.checks.items():
+            check.setChecked(self.values[key])
+        self.content.setCurrentIndex(
+            self.content.findData(self.values["label_content"])
+        )
+        for widget in widgets:
+            widget.blockSignals(False)
+
+    def set_value(self, key, value):
+        self.values[key] = value
+        self.changed.emit({key: value})
+
+    def pick_color(self, key):
+        color = QColorDialog.getColor(QColor(self.values[key]), self)
+        if color.isValid():
+            self.set_value(key, color.name())
+            self.refresh()
+
+    def reset(self):
+        """Back to the defaults, except for what the main window chooses."""
+        new = {
+            key: value
+            for key, value in settings.DEFAULTS.items()
+            if not key.startswith("show_") and key != "molecule"
+        }
+        self.values.update(new)
+        self.refresh()
+        self.changed.emit(new)
+
+
+def path_mesh(paths, radius, dashed):
+    """Tubes along *paths*; those flagged in *dashed* are cut into dashes."""
+    import pyvista as pv
+
+    points, cells, offset = [], [], 0
+    for path, dash in zip(paths, dashed):
+        pieces = [path]
+        if dash:
+            along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+            edges = np.arange(0, along[-1], 2 * _DASH)
+            pieces = [
+                np.stack(
+                    [np.interp(np.linspace(a, a + _DASH, 5), along, x) for x in path.T],
+                    axis=1,
+                )
+                for a in edges
+                if a + _DASH <= along[-1]
+            ]
+        for piece in pieces:
+            cells.append(np.r_[len(piece), np.arange(offset, offset + len(piece))])
+            points.append(piece)
+            offset += len(piece)
+    if not points:
+        return None
+    mesh = pv.PolyData(np.vstack(points), lines=np.concatenate(cells))
+    return mesh.tube(radius=radius, capping=True)
+
+
+class AimDialog(QDialog):
+    """Loads a .wfn file, lists its critical points and draws them."""
+
+    def __init__(self, context, parent=None):
+        super().__init__(parent)
+        self.context = context
+        self.wfn = None
+        self.topology = None
+        self.path = ""
+        self._worker = None
+        self.settings = settings.load_settings()
+        self.settings_dialog = None
+        self._molecule = None
+        self._molecule_actors = {}  # name: (actor, its own opacity)
+        self.setWindowTitle("AIM Analyzer")
+        self.resize(860, 480)
+
+        layout = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.open_button = QPushButton("Open WFN File...")
+        self.open_button.clicked.connect(self.choose_file)
+        self.file_label = QLabel("No file loaded. All values are in atomic units.")
+        top.addWidget(self.open_button)
+        top.addWidget(self.file_label, 1)
+        layout.addLayout(top)
+
+        shown = QHBoxLayout()
+        shown.addWidget(QLabel("Show:"))
+        self.checks = {}
+        for key, text in _LAYERS.items():
+            check = QCheckBox(text)
+            check.setChecked(self.settings["show_" + key])
+            check.toggled.connect(
+                lambda on, k="show_" + key: self.change_settings({k: on})
+            )
+            shown.addWidget(check)
+            self.checks[key] = check
+        shown.addSpacing(12)
+        self.model_button = QPushButton("Change Model")
+        self.model_button.setToolTip(
+            "Switch between the AIM model, the normal and a translucent molecule, "
+            "and none"
+        )
+        self.model_button.clicked.connect(self.change_model)
+        self.model_label = QLabel()
+        shown.addWidget(self.model_button)
+        shown.addWidget(self.model_label)
+        self._show_mode()
+        shown.addStretch(1)
+        self.settings_button = QPushButton("Drawing Settings...")
+        self.settings_button.clicked.connect(self.open_settings)
+        shown.addWidget(self.settings_button)
+        self.redraw_button = QPushButton("Redraw")
+        self.redraw_button.setToolTip("Draw again after the 3D view was cleared")
+        self.redraw_button.clicked.connect(self.draw)
+        shown.addWidget(self.redraw_button)
+        layout.addLayout(shown)
+
+        self.table = QTableWidget(0, len(report.COLUMNS))
+        self.table.setHorizontalHeaderLabels(report.COLUMNS)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.table.itemSelectionChanged.connect(self.draw_selected)
+        layout.addWidget(self.table, 1)
+
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+
+        bottom = QHBoxLayout()
+        self.export_button = QPushButton("Export CSV...")
+        self.export_button.setEnabled(False)
+        self.export_button.clicked.connect(self.export_csv)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(self.close)
+        bottom.addStretch(1)
+        bottom.addWidget(self.export_button)
+        bottom.addWidget(close_button)
+        layout.addLayout(bottom)
+
+        # The host clears the 3D view on every redraw and does not tell plugins.
+        self.timer = QTimer(self)
+        self.timer.setInterval(_POLL_MS)
+        self.timer.timeout.connect(self.follow_host)
+
+    # -- loading ----------------------------------------------------------
+
+    def choose_file(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open Wavefunction File", os.path.dirname(self.path),
+            "Wavefunction files (*.wfn);;All files (*)",
+        )  # fmt: skip
+        if path:
+            self.load_file(path)
+
+    def path_for_project(self):
+        """The file to note in a project, if its molecule is the one shown."""
+        if self.path is None or not self.isVisible():
+            return None
+        if self.context.current_molecule is not self._molecule:
+            return None
+        return os.path.abspath(self.path)
+
+    def restore_file(self, path):
+        """Load the file noted in a project, unless it is another molecule by now."""
+        self.load_file(path, expected=self.context.current_molecule)
+
+    def load_file(self, path, expected=None):
+        """Read *path*, show its molecule and start the search.
+
+        With *expected*, a file that does not hold that molecule is not shown.
+        """
+        if self._worker is not None:
+            self.status.setText("A search is still running.")
+            return
+        try:
+            wfn = read_wfn(path)
+        except (OSError, WfnError, ValueError) as exc:
+            _LOG.warning("AIM Analyzer: reading %s failed: %s", path, exc)
+            QMessageBox.critical(
+                self, "AIM Analyzer", f"Could not read the file:\n{exc}"
+            )
+            return
+        if expected is not None and not same_geometry(build_molecule(wfn), expected):
+            self.status.setText(
+                f"{os.path.basename(path)} no longer holds the molecule of this "
+                "project and was not opened."
+            )
+            return
+        self.clear_overlay()
+        self.wfn, self.path, self.topology = wfn, path, None
+        self.table.setRowCount(0)
+        self.export_button.setEnabled(False)
+        self.file_label.setText(
+            f"{os.path.basename(path)}: {len(wfn.symbols)} atoms, "
+            f"{wfn.electrons:g} electrons. All values are in atomic units."
+        )
+        try:
+            self.show_molecule()
+        except (RuntimeError, ValueError, AttributeError) as exc:
+            _LOG.exception("AIM Analyzer: showing the molecule of %s failed", path)
+            QMessageBox.warning(
+                self, "AIM Analyzer", f"The molecule could not be shown:\n{exc}"
+            )
+        if expected is None:
+            self.context.mark_project_modified()
+        self.start()
+
+    def show_molecule(self):
+        self._molecule = build_molecule(self.wfn)
+        self.context.current_molecule = self._molecule
+        self.context.draw_molecule_3d(self._molecule)
+        self.note_molecule_actors()
+        self.timer.start()
+        self.context.enter_3d_viewer_mode()
+        self.context.reset_3d_camera()
+
+    def note_molecule_actors(self):
+        """Remember what the host drew for the molecule, with its own opacity."""
+        plotter = self.context.plotter
+        self._molecule_actors = {
+            name: (actor, actor.GetProperty().GetOpacity())
+            for name, actor in (dict(plotter.actors) if plotter else {}).items()
+            if actor.IsA("vtkActor") and name not in _ACTORS
+        }
+
+    def apply_molecule_mode(self, mode):
+        """Show what the host drew normally, translucent or not at all."""
+        for actor, opacity in self._molecule_actors.values():
+            actor.SetVisibility(mode not in ("hidden", "aim"))
+            if mode == "translucent":
+                opacity *= self.settings["molecule_opacity"]
+            actor.GetProperty().SetOpacity(opacity)
+
+    def start(self):
+        self.open_button.setEnabled(False)
+        self._worker = AnalysisWorker(self.wfn, self)
+        self._worker.progress.connect(self.status.setText)
+        self._worker.succeeded.connect(self.show_result)
+        self._worker.failed.connect(self.show_failure)
+        self._worker.finished.connect(self._search_ended)
+        self._worker.start()
+
+    def _search_ended(self):
+        self._worker = None
+        self.open_button.setEnabled(True)
+
+    def show_failure(self, message):
+        self.status.setText("The search failed.")
+        QMessageBox.critical(self, "AIM Analyzer", f"The search failed:\n{message}")
+
+    # -- results ----------------------------------------------------------
+
+    def show_result(self, topology):
+        self.topology = topology
+        self.table.setRowCount(len(topology.points))
+        for r, point in enumerate(topology.points):
+            for c, text in enumerate(report.row(self.wfn, point)):
+                self.table.setItem(r, c, QTableWidgetItem(text))
+        text = report.summary(self.wfn, topology)
+        cores = self.wfn.missing_cores()
+        if cores:
+            names = ", ".join(report.atom_label(self.wfn, k) for k in cores)
+            text += (
+                f"\nThe file lacks the core electrons of {names} (effective core "
+                "potential): values near these atoms are unreliable."
+            )
+        self.status.setText(text)
+        self.export_button.setEnabled(True)
+        self.draw()
+
+    def export_csv(self):
+        start = os.path.splitext(self.path)[0] + "_aim.csv"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Critical Points", start, "CSV files (*.csv)"
+        )
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(report.to_csv(self.wfn, self.topology))
+        except OSError as exc:
+            _LOG.warning("AIM Analyzer: writing %s failed: %s", path, exc)
+            QMessageBox.critical(
+                self, "AIM Analyzer", f"Could not write the file:\n{exc}"
+            )
+            return
+        self.context.show_status_message(f"Wrote {path}")
+
+    # -- drawing settings -------------------------------------------------
+
+    def open_settings(self):
+        if self.settings_dialog is None:
+            self.settings_dialog = DrawingSettingsDialog(self.settings, self)
+            self.settings_dialog.changed.connect(self.change_settings)
+        self.settings_dialog.show()
+        self.settings_dialog.raise_()
+
+    def change_settings(self, new):
+        """Take over, save and draw the changed values."""
+        self.settings = settings.sanitize({**self.settings, **new})
+        settings.save_settings(self.settings)
+        self.draw()
+
+    # -- 3D view ----------------------------------------------------------
+
+    def clear_overlay(self):
+        plotter = self.context.plotter
+        if plotter is None:
+            return
+        for name in _ACTORS:
+            plotter.remove_actor(name, render=False)
+        plotter.render()
+
+    def _add(self, name, mesh, color, opacity=None):
+        self.context.plotter.add_mesh(
+            mesh, name=name, color=color, opacity=self.settings["opacity"] if opacity is None else opacity,
+            smooth_shading=True, pickable=False, reset_camera=False, render=False,
+        )  # fmt: skip
+
+    def draw(self, *_args):
+        """Draw the checked layers, replacing what was drawn before."""
+        if self.topology is None or self.context.plotter is None:
+            return
+        import pyvista as pv
+
+        self.clear_overlay()
+        options = self.settings
+        self.refresh_molecule()
+        if options["molecule"] == "aim":
+            self.draw_model()
+        sphere = pv.Sphere(
+            radius=options["point_radius"], theta_resolution=20, phi_resolution=20
+        )
+        for kind in ("BCP", "RCP", "CCP", "NCP"):
+            points = self.topology.of_kind(kind)
+            if points and options.get("show_" + kind, True):
+                centers = np.array([p.position for p in points]) * BOHR_TO_ANGSTROM
+                mesh = pv.PolyData(centers).glyph(
+                    geom=sphere, scale=False, orient=False
+                )
+                self._add("aim_" + kind, mesh, options.get("color_" + kind, "#7f7f7f"))
+        bonds = [p for p in self.topology.of_kind("BCP") if p.paths]
+        if bonds and options["show_paths"]:
+            mesh = path_mesh(
+                [path * BOHR_TO_ANGSTROM for p in bonds for path in p.paths],
+                options["path_radius"],
+                [
+                    options["dash_weak"] and p.rho < options["weak_rho"]
+                    for p in bonds
+                    for _ in p.paths
+                ],
+            )
+            if mesh is not None:
+                self._add("aim_paths", mesh, options["color_paths"])
+        self.draw_labels()
+        self.draw_selected()
+
+    def draw_model(self):
+        """The AIM model: small atoms on thin sticks that leave the paths visible."""
+        import pyvista as pv
+
+        options = self.settings
+        coords = self.wfn.coords * BOHR_TO_ANGSTROM
+        sphere = pv.Sphere(
+            radius=options["atom_radius"], theta_resolution=24, phi_resolution=24
+        )
+        atoms = pv.PolyData(coords).glyph(geom=sphere, scale=False, orient=False)
+        self._add("aim_atoms", atoms, options["color_atoms"], 1.0)
+        bonds = [
+            coords[[bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()]]
+            for bond in self._molecule.GetBonds()
+        ]
+        sticks = path_mesh(bonds, options["stick_radius"], [False] * len(bonds))
+        if sticks is not None:
+            self._add(
+                "aim_sticks", sticks, options["color_sticks"], options["stick_opacity"]
+            )
+
+    def host_has_redrawn(self):
+        """Whether the actors of the molecule were replaced since they were noted."""
+        present = self.context.plotter.actors
+        return any(
+            present.get(name) is not actor
+            for name, (actor, _) in self._molecule_actors.items()
+        )
+
+    def refresh_molecule(self):
+        if self.host_has_redrawn():
+            self.note_molecule_actors()
+        self.apply_molecule_mode(self.settings["molecule"])
+
+    def follow_host(self):
+        """Put the overlay and the display mode back after the host has redrawn."""
+        try:
+            if self.context.plotter is None or not self.host_has_redrawn():
+                return
+            if self.context.current_molecule is self._molecule:
+                self.draw()
+                return
+            # Another molecule is shown now: this one's points do not belong to it.
+            self.timer.stop()
+            self._molecule_actors = {}
+            self.topology = None
+            self.clear_overlay()
+            self.table.setRowCount(0)
+            self.export_button.setEnabled(False)
+            self.status.setText(
+                "The 3D view shows another molecule now. Open the file again to "
+                "see its critical points."
+            )
+        except (RuntimeError, AttributeError) as exc:
+            self.timer.stop()
+            _LOG.warning("AIM Analyzer: following the 3D view failed: %s", exc)
+
+    def change_model(self):
+        """Switch to the next way of showing the molecule."""
+        modes = list(settings.MOLECULE_MODES)
+        now = modes.index(self.settings["molecule"])
+        self.change_settings({"molecule": modes[(now + 1) % len(modes)]})
+        self._show_mode()
+
+    def _show_mode(self):
+        self.model_label.setText(settings.MOLECULE_MODES[self.settings["molecule"]])
+
+    def draw_labels(self):
+        """Label the points of the kinds chosen in the settings, if they are shown."""
+        options = self.settings
+        labels = [
+            (p.position * BOHR_TO_ANGSTROM, text)
+            for p in self.topology.points
+            if options.get("label_" + p.kind) and options.get("show_" + p.kind)
+            for text in [
+                report.label(p, options["label_content"], options["label_decimals"])
+            ]
+            if text
+        ]
+        if not labels:
+            return
+        self.context.plotter.add_point_labels(
+            np.array([position for position, _ in labels]),
+            [text for _, text in labels],
+            name="aim_labels", font_size=options["label_size"],
+            bold=options["label_bold"], text_color=options["color_label"],
+            shape=None, show_points=False, always_visible=True, pickable=False,
+            reset_camera=False, render=False,
+        )  # fmt: skip
+
+    def draw_selected(self):
+        """Mark the critical point of the selected row."""
+        plotter = self.context.plotter
+        if self.topology is None or plotter is None:
+            return
+        import pyvista as pv
+
+        plotter.remove_actor("aim_selected", render=False)
+        rows = self.table.selectionModel().selectedRows()
+        if rows:
+            center = self.topology.points[rows[0].row()].position * BOHR_TO_ANGSTROM
+            marker = pv.Sphere(
+                radius=1.5 * self.settings["point_radius"], center=center
+            )
+            self._add("aim_selected", marker, self.settings["color_selected"])
+        plotter.render()
+
+    def closeEvent(self, event):
+        self.timer.stop()
+        if self._worker is not None:
+            for signal in (
+                self._worker.progress,
+                self._worker.succeeded,
+                self._worker.failed,
+            ):
+                signal.disconnect()
+            self._worker.wait()
+        try:
+            self.apply_molecule_mode("normal")
+            self.clear_overlay()
+        except (RuntimeError, AttributeError) as exc:  # the host is shutting down
+            _LOG.warning("AIM Analyzer: removing the 3D overlay failed: %s", exc)
+        super().closeEvent(event)
