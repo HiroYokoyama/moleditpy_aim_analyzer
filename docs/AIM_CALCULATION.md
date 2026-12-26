@@ -50,7 +50,8 @@ For atoms with an effective core potential, Gaussian adds an *Additional Electro
 Function*: the density of the replaced electrons as a sum of s Gaussians `c exp(-a r^2)`.
 `Wavefunction._core` adds it to ρ, its gradient and its Hessian. For iodine and silver with
 def2-SVP it integrates to 28 electrons. ORCA 6.1.1 writes no such section, neither to `.wfn` nor
-to `.wfx`, so there the warning remains. The plugin has no core densities of its own.
+to `.wfx`, so there the warning remains. In a `.wfn` file Gaussian lists only the exponents of the
+core density, without coefficients; they are skipped, and the warning asks for a `.wfx` file. The plugin has no core densities of its own.
 
 G has no core contribution, because the file has no orbitals for it. G, V and H are therefore
 meaningful only where the core density is negligible, as at a usual BCP.
@@ -161,8 +162,13 @@ Kohn–Sham orbitals. With fractional occupations it is an approximation. Core e
 effective core potential count in N and q but not in LI and DI. If the file does not tell the
 spins, LI and DI are left out.
 
-`Integral of Laplacian` is the integral for the orbitals alone. It vanishes for an exact basin and
-so shows errors of the surface.
+`Integral of Laplacian` vanishes for an exact basin and so shows errors of the surface. The core
+density of an atom is too steep for the quadrature within 0.3 bohr of its nucleus; that part
+follows from the slope at 0.3 bohr (`_core_flux`).
+
+Without the core electrons of an atom, its density first rises with the distance from the nucleus.
+The sphere of step 1 then has to contain the outermost shell. If there is none, as for iodine
+with LANL2DZ in a file of ORCA, the integration is refused.
 
 ## 6. Verification
 
@@ -223,7 +229,8 @@ Critical points and paths are the calculated ones, projected onto the plane.
 
 - Functions up to g.
 - Core densities only from `.wfx` files that contain them.
-- Charges are accurate to about 0.002 with 600 rays.
+- Charges are accurate to about 0.002 with 600 rays. Very diffuse densities, such as anions, lose a
+  little more beyond 9 bohr; the sum of the electrons shows it.
 - The number of start points grows with the third power of the atoms that lie close
   together. A 60-atom stack of benzene molecules took about 12 s.
 

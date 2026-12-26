@@ -40,6 +40,8 @@ _OCCUPATION = re.compile(r"OCC\s*NO\s*=\s*([-+\d.DdEe]+)", re.IGNORECASE)
 _EXPONENT_CUTOFF = 40.0
 #: Below this share of Z^3 the density at a nucleus lacks the 1s electrons.
 _CORE_SHARE = 0.05
+#: Elements for which a charge of 1 or 2 is that of the whole nucleus.
+_NO_CORE = ("H", "D", "T", "He")
 
 
 class WfnError(ValueError):
@@ -130,12 +132,20 @@ class Wavefunction:
 
     def missing_cores(self):
         """Indices of the atoms whose core electrons are not in the file (ECP)."""
-        heavy = np.flatnonzero(self.charges > 2)
-        if not len(heavy):
-            return []
-        rho = self.density(self.coords[heavy])
+        # Not through density(), whose hook belongs to a running calculation.
+        phi = self._orbitals(self.coords, 0)[0]
+        rho = (phi * phi) @ self.occupations + self._core(self.coords)[0]
         return [
-            int(k) for k, r in zip(heavy, rho) if r < _CORE_SHARE * self.charges[k] ** 3
+            k
+            for k, (symbol, charge, r) in enumerate(
+                zip(self.symbols, self.charges, rho)
+            )
+            if (charge > 2 and r < _CORE_SHARE * charge**3)
+            or (
+                0 < charge <= 2
+                and symbol not in _NO_CORE
+                and k not in self.core_centers
+            )
         ]
 
     def _orbitals(self, points, order):
@@ -346,7 +356,7 @@ def parse_wfn(text):
     symbols, coords, charges = [], [], []
     blocks = {"CENTRE": [], "TYPE": [], "EXPONENTS": []}
     orbitals, occupations, energies = [], [], []
-    ended = False
+    ended = extra = False
     for line in lines[start + 1 :]:
         word = line.split(None, 1)[0].upper() if line.strip() else ""
         atom = _ATOM.match(line) if len(symbols) < n_nuclei else None
@@ -358,7 +368,11 @@ def parse_wfn(text):
             coords.append(values[:3])
             charges.append(values[3])
         elif word in blocks:
-            blocks[word].append(line)
+            # With an effective core potential Gaussian adds a second set of blocks for
+            # the core density, but not its coefficients, so it is of no use.
+            extra = extra or (word == "CENTRE" and bool(blocks["EXPONENTS"]))
+            if not extra:
+                blocks[word].append(line)
         elif word == "MO":
             occupation = _OCCUPATION.search(line)
             if not occupation:
@@ -475,6 +489,8 @@ def parse_wfx(text):
     parts = []
     for core in cores:
         n = int(core.words("Number of EDF Primitives", int, 1)[0])
+        if n == 0:
+            continue
         if (core.words("EDF Primitive Types", int, n) != 1).any():
             raise WfnError("The core density of the file has functions other than s.")
         parts.append(

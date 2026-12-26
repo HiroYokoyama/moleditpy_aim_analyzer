@@ -112,7 +112,8 @@ were no results yet, the file is opened from its path or from the folder of the 
 
 - Functions up to g
 - With an effective core potential, only `.wfx` files of Gaussian contain the core density. With
-  other files the values near that atom are unreliable; the window says so
+  other files the values near that atom are unreliable; the window says so. If the density then has
+  no maximum at the atom, as for iodine with LANL2DZ, the atoms cannot be integrated
 - Delocalization indices of DFT use the formula for a single determinant, and with correlated
   methods they are approximations
 

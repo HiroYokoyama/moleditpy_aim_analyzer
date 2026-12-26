@@ -3,7 +3,7 @@
 ## Sample outputs
 
 The files in `sample_outputs/` come from calculations of small textbook molecules (water,
-its dimer, triplet CH₂, benzene, cubane, hydrogen iodide) made for this project with ORCA 6.1.1 and, where the
+its dimer, triplet CH₂, the methyl radical, benzene, cubane, hydrogen iodide) made for this project with ORCA 6.1.1 and, where the
 name starts with `gaussian_`, with Gaussian 16 (B3LYP):
 
 | Files | Origin |
@@ -13,6 +13,8 @@ name starts with `gaussian_`, with Gaussian 16 (B3LYP):
 | `orca_molden_density.csv` | densities at 60 points per system, evaluated from the Molden file that `orca_2mkl` wrote for the same job, with the orbital engine of the Molden Analyzer plugin |
 | `h2o_def2svp.*` | `.wfn` and `.wfx` that ORCA wrote for one job, B3LYP/def2-SVP |
 | `gaussian_hi_ecp.wfx` | written by Gaussian (`Output=WFX`), B3LYP/def2-SVP with the core density of iodine; title changed |
+| `hi_lanl2dz.wfx`, `gaussian_hi_lanl2dz.*` | HI with a large effective core potential, B3LYP/LANL2DZ, by ORCA and Gaussian |
+| `gaussian_ch3.*` | `.wfx` and `.wfn` that Gaussian wrote for the methyl radical, UB3LYP/6-31G(d) |
 | `gaussian_*.wfn` | written by Gaussian (`Output=WFN`) |
 | `gaussian_*.log` | output of the same jobs, passed through `tools/sanitize_gaussian_log.py` |
 | `gaussian_cubegen.csv` | density without the 1s core and Laplacian at 60 grid points per system, taken from cubes that `cubegen` wrote for the same jobs |

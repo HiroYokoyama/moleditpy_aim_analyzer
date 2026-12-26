@@ -458,7 +458,7 @@ class AimDialog(QDialog):
         """The file and the results, if their molecule is the one shown."""
         if not self.path or not self.isVisible():
             return {}
-        if self.context.current_molecule is not self._molecule:
+        if self.wfn is None or self.context.current_molecule is not self._molecule:
             return {}
         state = {"wfn": os.path.abspath(self.path)}
         if self.topology is not None:
@@ -573,9 +573,14 @@ class AimDialog(QDialog):
         wfn = self.read(self.path)
         if wfn is None:
             return None
-        if not same_geometry(build_molecule(wfn), self._molecule):
+        same = (
+            same_geometry(build_molecule(wfn), self._molecule)
+            and abs(wfn.electrons - self.wfn.electrons) < 1e-3
+            and (self.topology is None or self.topology.belongs_to(wfn))
+        )
+        if not same:
             self.status.setText(
-                f"{os.path.basename(self.path)} holds another molecule by now. "
+                f"{os.path.basename(self.path)} holds another molecule or calculation by now. "
                 "Open it with Open WFN/WFX File... to analyze it."
             )
             return None
@@ -659,8 +664,8 @@ class AimDialog(QDialog):
             self._progress = None
 
     def _work_ended(self):
-        self._close_progress()
         self._worker = None
+        self._close_progress()
         self._update_buttons()
         if self._atoms_next:
             self._atoms_next = False
@@ -702,7 +707,8 @@ class AimDialog(QDialog):
             names = ", ".join(report.atom_label(self.wfn, k) for k in cores)
             text += (
                 f"\nThe file lacks the core electrons of {names} (effective core "
-                "potential): values near these atoms are unreliable."
+                "potential): values near these atoms are unreliable. A .wfx file "
+                "written by Gaussian includes them."
             )
         self.status.setText(text)
         self.export_button.setEnabled(True)
@@ -757,6 +763,7 @@ class AimDialog(QDialog):
     def close_map(self):
         """End the map, which belongs to the molecule that is about to go."""
         if self.map_window is not None:
+            self._close_progress()  # it may be a child of the map window
             self.map_window.close()
             self.map_window.deleteLater()
             self.map_window = None
@@ -893,6 +900,8 @@ class AimDialog(QDialog):
             # Another molecule is shown now: this one's points do not belong to it.
             self.timer.stop()
             self._molecule_actors = {}
+            if self._worker is not None:  # its result is of no use any more
+                self._worker.requestInterruption()
             self.close_map()
             self.wfn, self._molecule = None, None
             self._forget_results()
@@ -963,16 +972,29 @@ class AimDialog(QDialog):
         plotter.render()
 
     def closeEvent(self, event):
+        self._leave()
+        super().closeEvent(event)
+
+    def reject(self):
+        """Esc: hides the dialog, in some versions of Qt without a closeEvent."""
+        self._leave()
+        super().reject()
+
+    def _leave(self):
+        """End the calculation and take the overlay away; may be called twice."""
         self.timer.stop()
-        if self._worker is not None:
+        self._atoms_next = False
+        worker, self._worker = self._worker, None
+        if worker is not None:
             for signal in (
-                self._worker.progress,
-                self._worker.succeeded,
-                self._worker.failed,
+                worker.progress,
+                worker.succeeded,
+                worker.failed,
+                worker.finished,
             ):
                 signal.disconnect()
-            self._worker.requestInterruption()
-            self._worker.wait()
+            worker.requestInterruption()
+            worker.wait()
         self._close_progress()
         try:
             self.close_map()
@@ -980,4 +1002,3 @@ class AimDialog(QDialog):
             self.clear_overlay()
         except (RuntimeError, AttributeError) as exc:  # the host is shutting down
             _LOG.warning("QTAIM Analyzer: removing the 3D overlay failed: %s", exc)
-        super().closeEvent(event)

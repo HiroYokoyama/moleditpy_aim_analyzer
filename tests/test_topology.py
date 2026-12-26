@@ -124,3 +124,28 @@ def test_label_texts():
     assert report.label(point, "name_rho", 2) == "BCP1: 0.36"
     ring = analyze(load("benzene")).of_kind("RCP")[0]
     assert report.label(ring, "ellipticity", 3) == ""
+
+
+def with_ghost(name, position):
+    wfn = load(name)
+    wfn.symbols.append("Bq")
+    wfn.coords = np.vstack([wfn.coords, position])
+    wfn.charges = np.append(wfn.charges, 0.0)
+    return wfn
+
+
+def test_ghost_atoms_change_nothing():
+    """A ghost atom in the ring centre (NICS) or on a bond point is no nucleus."""
+    from qtaim_analyzer import project
+
+    plain = analyze(load("benzene"))
+    ring = plain.of_kind("RCP")[0].position
+    bond = plain.of_kind("BCP")[0]
+    for position in (ring, bond.position, bond.paths[0][len(bond.paths[0]) // 2]):
+        wfn = with_ghost("benzene", position)
+        found = analyze(wfn)
+        assert found.counts == plain.counts == (12, 12, 1, 0)
+        assert sorted(p.atoms for p in found.points) == sorted(
+            p.atoms for p in plain.points
+        )
+        assert project.unpack(project.pack(wfn, found))[1].complete

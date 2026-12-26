@@ -363,7 +363,15 @@ class MapWindow(QDialog):
         )
 
     def closeEvent(self, event):
+        self._leave()
+        super().closeEvent(event)
+
+    def reject(self):
+        """Esc: hides the dialog, in some versions of Qt without a closeEvent."""
+        self._leave()
+        super().reject()
+
+    def _leave(self):
         # A queued redraw must not reach the canvas once Qt has deleted it.
         self.canvas._draw_pending = False
         self.in_3d.setChecked(False)
-        super().closeEvent(event)

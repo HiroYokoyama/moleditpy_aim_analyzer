@@ -578,3 +578,57 @@ def test_core_electrons_of_a_wfx_file_are_named(context, qapp):
     assert "26 and 28 core electrons" in window.file_label.text()
     calculate_and_wait(window, qapp)
     assert "lacks" not in window.status.text()
+
+
+def test_escape_ends_like_close(context, qapp):
+    """Esc calls reject(), which does not always lead to a closeEvent."""
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.map_button.click()
+    view = window.map_window
+    map_and_wait(window, qapp)
+    view.in_3d.setChecked(True)
+    assert "aim_map" in context.plotter.actors
+    view.reject()
+    assert not view.isVisible() and "aim_map" not in context.plotter.actors
+    window.atoms_check.setChecked(True)
+    window.calculate_button.click()
+    worker = window._worker
+    window.reject()
+    assert worker.isFinished() and window._worker is None and window._progress is None
+    assert not window.isVisible() and not window.timer.isActive()
+    assert set(context.plotter.actors) == {"atoms"}
+    window.close()  # again does no harm
+    qapp.processEvents()
+
+
+def test_another_molecule_during_a_map(context, qapp):
+    window = open_and_wait(context, qapp, "water_dimer.wfn")
+    window.map_button.click()
+    window.map_window.spins["map_size"].setValue(500)
+    window.map_window.draw_button.click()
+    worker = window._worker
+    context.current_molecule = object()
+    context.plotter.actors["atoms"] = MagicMock()
+    window.follow_host()
+    assert worker.isInterruptionRequested() and window.map_window is None
+    assert worker.wait(5000)
+    qapp.processEvents()
+    assert window._worker is None and window.open_button.isEnabled()
+    assert context.save() == {}
+    context.current_molecule = None  # an empty view is not the molecule either
+    assert context.save() == {}
+
+
+def test_overwritten_file_is_not_mixed_with_the_results(context, qapp, tmp_path):
+    copied = tmp_path / "water.wfn"
+    shutil.copy(os.path.join(FOLDER, "h2o_631gd.wfn"), copied)
+    open_file(context, copied)
+    calculate_and_wait(context.windows[plugin.WINDOW_ID], qapp)
+    window = reload(context, qapp, context.save(), context.current_molecule)
+    text = copied.read_text()
+    copied.write_text(text.replace("OCC NO =   2.0", "OCC NO =   1.0", 1))
+    assert copied.read_text() != text
+    window.atoms_check.setChecked(True)
+    window.calculate_button.click()
+    assert window._worker is None and window.basins is None
+    assert "another molecule or calculation" in window.status.text()
