@@ -6,6 +6,7 @@ import re
 import shutil
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
 
 pytest.importorskip("PySide6")
@@ -382,3 +383,134 @@ def test_project_with_unusable_state(context, qapp, tmp_path):
     assert "missing.wfn was not found" in context.messages[-1]
     for damaged in (None, [], {}, {"wfn": 3}):
         context.load(damaged)
+
+
+def map_and_wait(window, qapp):
+    window.map_window.draw_button.click()
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    window.map_window.canvas.draw()  # raises here what a queued redraw would hide
+
+
+def test_map_before_and_after_the_search(context, qapp, tmp_path, monkeypatch):
+    from aim_analyzer import gui, map_window, settings
+
+    context.menus["Extensions/AIM Analyzer..."]()
+    window = context.windows[plugin.WINDOW_ID]
+    assert not window.map_button.isEnabled()
+    window.load_file(os.path.join(FOLDER, "benzene.wfn"))
+    window.map_button.click()
+    view = window.map_window
+    assert view.section is None and view.mesh() is None
+    view.spins["map_size"].setValue(50)
+    map_and_wait(window, qapp)
+    assert max(view.section.rho.shape) == 50 and window.topology is None
+    assert "∇²ρ, plane through C" in view.figure.axes[0].get_title()
+    assert len(view.figure.axes[0].texts) == 12  # every atom lies in the plane
+    assert not view.figure.axes[0].lines
+
+    calculate_and_wait(window, qapp)
+    assert len(view.figure.axes[0].lines) == 24 + 13  # half paths, BCPs and RCP
+    view.checks["map_paths"].setChecked(False)
+    assert len(view.figure.axes[0].lines) == 13
+    view.quantity.setCurrentIndex(view.quantity.findData("rho"))
+    assert view.figure.axes[0].get_title().startswith("ρ")
+    view.offset.setValue(1.0)
+    map_and_wait(window, qapp)
+    assert "+1.00" in view.figure.axes[0].get_title()
+    assert not view.figure.axes[0].lines and not view.figure.axes[0].texts
+    assert settings.load_settings()["map_quantity"] == "rho"
+
+    actors = context.plotter.actors
+    view.in_3d.setChecked(True)
+    mesh = actors["aim_map"]
+    assert mesh.n_points == view.section.rho.size
+    assert np.allclose(mesh.points, view.section.points.reshape(-1, 3) * 0.529177210903)
+    context.draw_molecule_3d(None)  # the host redraws
+    window.follow_host()
+    assert "aim_map" in actors
+
+    for call, name in ((view.export_csv, "m.csv"), (view.save_image, "m.png")):
+        target = str(tmp_path / name)
+        monkeypatch.setattr(
+            map_window.QFileDialog, "getSaveFileName", lambda *a, t=target: (t, "")
+        )
+        call()
+        assert os.path.getsize(target) > 1000
+    failed = []
+    monkeypatch.setattr(gui.QMessageBox, "critical", lambda *a: failed.append(a[-1]))
+    monkeypatch.setattr(
+        map_window.QFileDialog, "getSaveFileName",
+        lambda *a: (str(tmp_path / "no" / "m.csv"), ""),
+    )  # fmt: skip
+    view.export_csv()
+    assert len(failed) == 1
+
+    view.close()
+    assert "aim_map" not in actors and "aim_BCP" in actors
+    window.map_button.click()  # the same map is still there
+    assert window.map_window is view and view.section is not None
+
+
+def test_map_follows_the_selected_point(context, qapp):
+    window = open_and_wait(context, qapp, "cubane.wfn")
+    window.map_button.click()
+    view = window.map_window
+    view.use_selected_point()
+    assert "Select a critical point" in view.status.text()
+    window.table.selectRow(5)
+    point = window.topology.points[5]
+    view.point_button.click()
+    atoms = [combo.currentIndex() for combo in view.atoms]
+    assert set(point.atoms) <= set(atoms) and len(set(atoms)) == 3
+
+
+def test_map_ends_with_its_molecule(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.map_button.click()
+    window.map_window.spins["map_size"].setValue(40)
+    window.map_window.in_3d.setChecked(True)
+    map_and_wait(window, qapp)
+    assert "aim_map" in context.plotter.actors
+    window.load_file(os.path.join(FOLDER, "cubane.wfn"))
+    assert window.map_window is None and "aim_map" not in context.plotter.actors
+    window.map_button.click()
+    assert window.map_window.atoms[0].count() == 16
+    context.current_molecule = object()
+    context.draw_molecule_3d(None)
+    window.follow_host()
+    assert window.map_window is None and not window.map_button.isEnabled()
+    assert set(context.plotter.actors) == {"atoms"}
+
+
+def test_cancelled_map_leaves_the_earlier_one(context, qapp):
+    window = open_and_wait(context, qapp, "cubane.wfn")
+    window.map_button.click()
+    view = window.map_window
+    view.spins["map_size"].setValue(40)
+    map_and_wait(window, qapp)
+    before = view.section
+    view.spins["map_size"].setValue(500)
+    view.draw_button.click()
+    worker = window._worker
+    window.calculate_button.click()  # one at a time
+    assert window._worker is worker
+    window._progress.canceled.emit()
+    assert worker.wait(5000)
+    qapp.processEvents()
+    assert view.section is before and window.wfn.before_chunk is None
+    view.draw_button.click()
+    window.close()  # while it calculates
+    qapp.processEvents()
+    assert set(context.plotter.actors) == {"atoms"}
+
+
+def test_map_from_saved_results(context, qapp, tmp_path):
+    copied = tmp_path / "dimer.wfn"
+    shutil.copy(os.path.join(FOLDER, "water_dimer.wfn"), copied)
+    open_and_wait(context, qapp, copied)
+    window = reload(context, qapp, context.save(), context.current_molecule)
+    window.map_button.click()
+    window.map_window.spins["map_size"].setValue(40)
+    map_and_wait(window, qapp)  # reads the file again
+    assert window.map_window.section is not None and window.table.rowCount() == 5

@@ -38,7 +38,10 @@ from .wavefunction import BOHR_TO_ANGSTROM, WfnError, read_wfn
 _LOG = logging.getLogger(__name__)
 _LAYERS = {"BCP": "Bond", "RCP": "Ring", "CCP": "Cage", "paths": "Bond paths"}
 _ACTORS = [
-    *("aim_" + name for name in (*_LAYERS, "NCP", "selected", "atoms", "sticks")),
+    *(
+        "aim_" + name
+        for name in (*_LAYERS, "NCP", "selected", "atoms", "sticks", "map")
+    ),
     "aim_labels-labels",  # the names pyvista gives to the parts of "aim_labels"
     "aim_labels-points",
 ]
@@ -52,25 +55,26 @@ class SearchCancelled(Exception):
 
 
 class AnalysisWorker(QThread):
-    """Runs the search off the UI thread; requestInterruption cancels it."""
+    """Runs *work* on *wfn* off the UI thread; requestInterruption cancels it."""
 
     progress = Signal(str, int)  # stage, percent of that stage
     succeeded = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, wfn, parent=None):
+    def __init__(self, wfn, work, parent=None):
         super().__init__(parent)
         self._wfn = wfn
+        self._work = work  # called with a function that takes stage and fraction
 
     def run(self):
         try:
             self._wfn.before_chunk = self._check
-            result = analyze(self._wfn, self._report)
+            result = self._work(self._report)
             self._check()
         except SearchCancelled:
             return
         except Exception as exc:  # noqa: BLE001 - a thread must not die silently
-            _LOG.exception("AIM Analyzer: the critical point search failed")
+            _LOG.exception("AIM Analyzer: the calculation failed")
             self.failed.emit(str(exc))
             return
         finally:
@@ -247,7 +251,7 @@ class DrawingSettingsDialog(QDialog):
         new = {
             key: value
             for key, value in settings.DEFAULTS.items()
-            if not key.startswith("show_") and key != "molecule"
+            if not key.startswith(("show_", "map_")) and key != "molecule"
         }
         self.values.update(new)
         self.refresh()
@@ -295,6 +299,8 @@ class AimDialog(QDialog):
         self._progress = None
         self.settings = settings.load_settings()
         self.settings_dialog = None
+        self.map_window = None
+        self._deliver = None  # takes the result of the running calculation
         self._molecule = None
         self._molecule_actors = {}  # name: (actor, its own opacity)
         self.setWindowTitle("AIM Analyzer")
@@ -362,6 +368,11 @@ class AimDialog(QDialog):
         layout.addWidget(self.status)
 
         bottom = QHBoxLayout()
+        self.map_button = QPushButton("2D Map...")
+        self.map_button.setToolTip("Map of ρ or ∇²ρ on a plane through the molecule")
+        self.map_button.setEnabled(False)
+        self.map_button.clicked.connect(self.open_map)
+        bottom.addWidget(self.map_button)
         self.export_button = QPushButton("Export CSV...")
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self.export_csv)
@@ -429,7 +440,7 @@ class AimDialog(QDialog):
         With *expected*, a file that does not hold that molecule is not shown.
         """
         if self._worker is not None:
-            self.status.setText("A search is still running.")
+            self.status.setText("A calculation is still running.")
             return
         wfn = self.read(path)
         if wfn is None or not self.take(wfn, path, expected):
@@ -446,11 +457,13 @@ class AimDialog(QDialog):
                 f"{name} does not hold the molecule of this project and was not opened."
             )
             return False
+        self.close_map()
         self.clear_overlay()
         self.wfn, self.path, self.topology = wfn, path, None
         self.table.setRowCount(0)
         self.export_button.setEnabled(False)
         self.calculate_button.setEnabled(True)
+        self.map_button.setEnabled(True)
         self.file_label.setText(
             f"{name}: {len(wfn.symbols)} atoms, "
             f"{wfn.electrons:g} electrons. All values are in atomic units."
@@ -491,26 +504,43 @@ class AimDialog(QDialog):
                 opacity *= self.settings["molecule_opacity"]
             actor.GetProperty().SetOpacity(opacity)
 
+    def wavefunction(self):
+        """The Wavefunction itself, read again if only saved results are here.
+
+        None, after telling the user why, if it cannot be had.
+        """
+        if not isinstance(self.wfn, project.SavedMolecule):
+            return self.wfn
+        wfn = self.read(self.path)
+        if wfn is None:
+            return None
+        if not same_geometry(build_molecule(wfn), self._molecule):
+            self.status.setText(
+                f"{os.path.basename(self.path)} holds another molecule by now. "
+                "Open it with Open WFN File... to analyze it."
+            )
+            return None
+        self.wfn = wfn
+        return wfn
+
     def calculate(self):
-        """Search the critical points off the UI thread."""
-        if self._worker is not None or self.wfn is None:
+        """Search the critical points."""
+        wfn = self.wavefunction() if self._worker is None else None
+        if wfn is not None:
+            self.start(wfn, lambda report: analyze(wfn, report), self.take_result, self)
+
+    def start(self, wfn, work, deliver, window):
+        """Run *work* off the UI thread, then give its result to *deliver*.
+
+        Only one calculation runs at a time. *window* waits behind the progress.
+        """
+        if self._worker is not None:
             return
-        if isinstance(self.wfn, project.SavedMolecule):
-            # Results from a project: the search needs the wavefunction itself.
-            wfn = self.read(self.path)
-            if wfn is None:
-                return
-            if not same_geometry(build_molecule(wfn), self._molecule):
-                self.status.setText(
-                    f"{os.path.basename(self.path)} holds another molecule by now. "
-                    "Open it with Open WFN File... to analyze it."
-                )
-                return
-            self.wfn = wfn
         self.open_button.setEnabled(False)
         self.calculate_button.setEnabled(False)
-        self._worker = AnalysisWorker(self.wfn, self)
-        self._progress = QProgressDialog("", "Cancel", 0, 100, self)
+        self._deliver = deliver
+        self._worker = AnalysisWorker(wfn, work, self)
+        self._progress = QProgressDialog("", "Cancel", 0, 100, window)
         self._progress.setWindowTitle("AIM Analyzer")
         self._progress.setWindowModality(Qt.WindowModality.WindowModal)
         self._progress.setAutoClose(False)
@@ -519,10 +549,18 @@ class AimDialog(QDialog):
         self._progress.setMinimumDuration(_PROGRESS_AFTER_MS)
         self._progress.canceled.connect(self.cancel)
         self._worker.progress.connect(self.show_progress)
-        self._worker.succeeded.connect(self.take_result)
+        self._worker.succeeded.connect(self.finish)
         self._worker.failed.connect(self.show_failure)
-        self._worker.finished.connect(self._search_ended)
+        self._worker.finished.connect(self._work_ended)
         self._worker.start()
+
+    def finish(self, result):
+        """Hand over a result, unless its molecule has gone meanwhile."""
+        if self._worker is None or self._worker.isInterruptionRequested():
+            return
+        if self.wfn is None or self.context.current_molecule is not self._molecule:
+            return
+        self._deliver(result)
 
     def show_progress(self, stage, percent):
         if self._progress is not None:
@@ -530,10 +568,12 @@ class AimDialog(QDialog):
             self._progress.setValue(percent)
 
     def cancel(self):
-        """End the search; what was shown before it stays."""
+        """End the calculation; what was shown before it stays."""
         if self._worker is not None:
             self._worker.requestInterruption()
-            self.context.show_status_message("AIM Analyzer: the search was cancelled.")
+            self.context.show_status_message(
+                "AIM Analyzer: the calculation was cancelled."
+            )
 
     def _close_progress(self):
         if self._progress is not None:
@@ -542,7 +582,7 @@ class AimDialog(QDialog):
             self._progress.deleteLater()
             self._progress = None
 
-    def _search_ended(self):
+    def _work_ended(self):
         self._close_progress()
         self._worker = None
         self.open_button.setEnabled(True)
@@ -550,17 +590,15 @@ class AimDialog(QDialog):
 
     def show_failure(self, message):
         self._close_progress()
-        self.status.setText("The search failed.")
-        QMessageBox.critical(self, "AIM Analyzer", f"The search failed:\n{message}")
+        self.status.setText("The calculation failed.")
+        QMessageBox.critical(
+            self, "AIM Analyzer", f"The calculation failed:\n{message}"
+        )
 
     # -- results ----------------------------------------------------------
 
     def take_result(self, topology):
-        """Show the result of a search, unless its molecule has gone meanwhile."""
-        if self._worker is None or self._worker.isInterruptionRequested():
-            return
-        if self.wfn is None or self.context.current_molecule is not self._molecule:
-            return
+        """Show the result of a search."""
         self.show_result(topology)
         self.context.mark_project_modified()
 
@@ -581,6 +619,8 @@ class AimDialog(QDialog):
         self.status.setText(text)
         self.export_button.setEnabled(True)
         self.draw()
+        if self.map_window is not None:
+            self.map_window.draw()
 
     def export_csv(self):
         start = os.path.splitext(self.path)[0] + "_aim.csv"
@@ -600,6 +640,34 @@ class AimDialog(QDialog):
             return
         self.context.show_status_message(f"Wrote {path}")
 
+    # -- 2D map -----------------------------------------------------------
+
+    def open_map(self):
+        if self.wfn is None:
+            return
+        if self.map_window is None:
+            from .map_window import MapWindow
+
+            self.map_window = MapWindow(self)
+        self.map_window.show()
+        self.map_window.raise_()
+
+    def close_map(self):
+        """End the map, which belongs to the molecule that is about to go."""
+        if self.map_window is not None:
+            self.map_window.close()
+            self.map_window.deleteLater()
+            self.map_window = None
+
+    def draw_map(self):
+        mesh = self.map_window.mesh() if self.map_window is not None else None
+        if mesh is not None:
+            self.context.plotter.add_mesh(
+                mesh, name="aim_map", scalars="rgb", rgb=True, lighting=False,
+                opacity=self.settings["map_opacity"], pickable=False,
+                reset_camera=False, render=False,
+            )  # fmt: skip
+
     # -- drawing settings -------------------------------------------------
 
     def open_settings(self):
@@ -611,9 +679,14 @@ class AimDialog(QDialog):
 
     def change_settings(self, new):
         """Take over, save and draw the changed values."""
+        self.store_settings(new)
+        self.draw()
+        if self.map_window is not None:
+            self.map_window.draw()
+
+    def store_settings(self, new):
         self.settings = settings.sanitize({**self.settings, **new})
         settings.save_settings(self.settings)
-        self.draw()
 
     # -- 3D view ----------------------------------------------------------
 
@@ -642,6 +715,7 @@ class AimDialog(QDialog):
         self.refresh_molecule()
         if options["molecule"] == "aim":
             self.draw_model()
+        self.draw_map()
         if self.topology is None:  # not calculated yet
             self.context.plotter.render()
             return
@@ -717,8 +791,10 @@ class AimDialog(QDialog):
             # Another molecule is shown now: this one's points do not belong to it.
             self.timer.stop()
             self._molecule_actors = {}
+            self.close_map()
             self.wfn, self.topology, self._molecule = None, None, None
             self.calculate_button.setEnabled(False)
+            self.map_button.setEnabled(False)
             self.clear_overlay()
             self.table.setRowCount(0)
             self.export_button.setEnabled(False)
@@ -763,6 +839,11 @@ class AimDialog(QDialog):
             reset_camera=False, render=False,
         )  # fmt: skip
 
+    def selected_point(self):
+        """The critical point of the selected row, or None."""
+        rows = self.table.selectionModel().selectedRows()
+        return self.topology.points[rows[0].row()] if self.topology and rows else None
+
     def draw_selected(self):
         """Mark the critical point of the selected row."""
         plotter = self.context.plotter
@@ -771,9 +852,9 @@ class AimDialog(QDialog):
         import pyvista as pv
 
         plotter.remove_actor("aim_selected", render=False)
-        rows = self.table.selectionModel().selectedRows()
-        if rows:
-            center = self.topology.points[rows[0].row()].position * BOHR_TO_ANGSTROM
+        point = self.selected_point()
+        if point is not None:
+            center = point.position * BOHR_TO_ANGSTROM
             marker = pv.Sphere(
                 radius=1.5 * self.settings["point_radius"], center=center
             )
@@ -793,6 +874,7 @@ class AimDialog(QDialog):
             self._worker.wait()
         self._close_progress()
         try:
+            self.close_map()
             self.apply_molecule_mode("normal")
             self.clear_overlay()
         except (RuntimeError, AttributeError) as exc:  # the host is shutting down

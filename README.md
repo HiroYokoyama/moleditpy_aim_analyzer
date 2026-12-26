@@ -18,6 +18,7 @@ draws them with the bond paths in the 3D view of the main window.
 - Bond, ring and cage critical points with a check of the Poincaré–Hopf relation
 - Table of ρ, ∇²ρ, ellipticity, G, V, H, \|V\|/G and the bond path length, with CSV export
 - Bond paths, dashed where ρ is small, such as hydrogen bonds
+- 2D maps of ρ and ∇²ρ on any plane through the molecule, also shown in the 3D view
 - Labels, colors, sizes and opacity set in **Drawing Settings...**
 - Results kept in the MoleditPy project file
 - No external program needed
@@ -25,6 +26,10 @@ draws them with the bond paths in the 3D view of the main window.
 ![Water dimer with ρ labels and the drawing settings](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_aim_analyzer/main/img/drawing_settings.png)
 
 *Water dimer: the dashed path is the hydrogen bond. The labels show ρ in atomic units.*
+
+![2D map of the Laplacian of cubane, in its window and in the 3D view](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_aim_analyzer/main/img/map_2d.png)
+
+*Cubane: ∇²ρ on a diagonal plane, with the critical points and bond paths that lie in it.*
 
 ## Usage
 
@@ -53,6 +58,23 @@ sessions.
 The line under the table says whether the numbers of critical points satisfy the Poincaré–Hopf
 relation. If they do not, some are missing.
 
+### 2D maps
+
+**2D Map...** opens a window for maps on a plane through three atoms. **From Selected Point**
+chooses the atoms around the critical point selected in the table. The plane can be moved along
+its normal with **Offset**. **Draw Map** calculates ρ and ∇²ρ together, so switching between them
+needs no new calculation. This works before **Calculate** too, but then without critical points
+and bond paths.
+
+- The contours are at 1, 2, 4 and 8 times powers of ten (atomic units). For ∇²ρ, red with solid
+  lines is positive and blue with dashed lines is negative, where the density is concentrated.
+- Atoms, critical points and bond paths are marked if they lie within the given distance of the
+  plane; the others are left out.
+- **Show in 3D view** draws the map on its plane in the main window.
+- **Export CSV...** writes the values with their positions, **Save Image...** a PNG, SVG or PDF.
+
+Maps are not saved in the project file.
+
 ### Projects
 
 A project saved while the window is open keeps the results and the full path of the `.wfn` file.
@@ -74,7 +96,7 @@ and unpack the zip into your plugins folder.
 ## Requirements
 
 - MoleditPy 5.0 or later
-- numpy, pyvista, PySide6, rdkit (all provided by MoleditPy)
+- numpy, matplotlib, pyvista, PySide6, rdkit (all provided by MoleditPy)
 
 ## Development
 
@@ -84,6 +106,10 @@ describes the calculation, its verification and the literature;
 and Gaussian 16.
 
 ## License
+
+This is a standard open-source project, provided as is, without warranty. The results were
+carefully verified (see [Verification](docs/AIM_CALCULATION.md#6-verification)), but please check
+them yourself before you rely on them.
 
 LGPL-3.0-or-later. See [LICENSE](LICENSE), [COPYING](COPYING) and
 [LICENSING.md](LICENSING.md).

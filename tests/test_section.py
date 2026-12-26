@@ -1,0 +1,103 @@
+"""Planes through molecules and the values on them."""
+
+import csv
+import io
+import os
+
+import numpy as np
+import pytest
+
+from aim_analyzer import section
+from aim_analyzer.topology import analyze
+from aim_analyzer.wavefunction import BOHR_TO_ANGSTROM, read_wfn
+
+FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
+
+
+def load(name):
+    return read_wfn(os.path.join(FOLDER, name))
+
+
+def test_plane_geometry():
+    a, b, c = np.array([[1.0, 2, 3], [2, 2, 3], [5, 6, 3]])
+    plane = section.plane_through(a, b, c, offset=0.5)
+    frame = np.stack([plane.axis1, plane.axis2, plane.normal])
+    assert np.allclose(frame @ frame.T, np.eye(3)) and not plane.arbitrary
+    assert np.allclose(plane.project([a, b, c])[:, 2], -0.5)
+    assert np.allclose(plane.project(c), [[4, 4, -0.5]])
+
+
+@pytest.mark.parametrize("c", [[0, 0, 2.0], [0, 0, 0], [0, 0, 1.0]])
+def test_atoms_on_a_line(c):
+    plane = section.plane_through([0, 0, 0], [0, 0, 1.0], c)
+    assert plane.arbitrary and np.allclose(plane.axis1, [0, 0, 1])
+    assert np.allclose(np.linalg.norm([plane.axis2, plane.normal], axis=1), 1)
+
+
+def test_one_atom():
+    zero = [1.0, 1, 1]
+    plane = section.plane_through(zero, zero, zero)
+    assert plane.arbitrary and np.allclose(plane.project(zero), 0)
+    assert section.default_atoms(np.array([zero]), [2]) == (0, 0, 0)
+    assert len(section.default_atoms(np.eye(3)[:2], [1, 1])) == 3
+
+
+def test_values_and_window():
+    wfn = load("h2o_ccpvqz.wfn")
+    atoms = section.default_atoms(wfn.coords, wfn.charges)
+    assert sorted(atoms) == [0, 1, 2] and wfn.symbols[atoms[0]] == "O"
+    plane = section.plane_through(*wfn.coords[list(atoms)], offset=0.3)
+    seen = []
+    done = section.compute(wfn, plane, atoms, 2.0, 60, lambda *a: seen.append(a))
+    assert max(done.rho.shape) == 60 and done.rho.shape == (len(done.a2), len(done.a1))
+    assert np.isclose(done.a1[1] - done.a1[0], done.a2[1] - done.a2[0])
+    flat = plane.project(wfn.coords)
+    for k, axis in enumerate((done.a1, done.a2)):
+        assert np.isclose(axis[0], flat[:, k].min() - 2)
+        assert axis[-1] >= flat[:, k].max() + 2 - 1e-9
+    assert seen and all(0 <= f < 1 for _, f in seen)
+    # An independent look at some points, by finite differences of the density.
+    h = 1e-3
+    for j, i in ((5, 7), (20, 30), (done.rho.shape[0] - 1, 59)):
+        x = done.points[j, i]
+        assert np.isclose(plane.project(x)[0, 2], 0)
+        around = [x + s * h * e for e in np.eye(3) for s in (-1, 1)]
+        rho = wfn.density(np.array([x, *around]))
+        assert np.isclose(done.rho[j, i], rho[0], rtol=1e-12)
+        second = (rho[1:].sum() - 6 * rho[0]) / h**2
+        assert np.isclose(done.laplacian[j, i], second, rtol=1e-3, atol=1e-5)
+
+
+def test_flux_through_the_plane_of_symmetry():
+    """In the molecular plane of water the density does not change along the normal."""
+    wfn = load("h2o_ccpvqz.wfn")
+    plane = section.plane_through(*wfn.coords[:3])
+    done = section.compute(wfn, plane, (0, 1, 2), 2.0, 40)
+    gradient = wfn.gradient(done.points.reshape(-1, 3))[1]
+    assert np.abs(gradient @ plane.normal).max() < 1e-4
+
+
+@pytest.mark.parametrize("name", ["benzene.wfn", "cubane.wfn", "water_dimer.wfn"])
+def test_plane_of_a_critical_point(name):
+    wfn = load(name)
+    for point in analyze(wfn).points:
+        atoms = section.atoms_for_point(wfn.coords, point)
+        assert len(set(atoms)) == 3 and set(point.atoms) <= set(atoms)
+        plane = section.plane_through(*wfn.coords[list(atoms)])
+        assert not plane.arbitrary
+        assert abs(plane.project(point.position)[0, 2]) < 0.1, point.name
+
+
+def test_levels_and_csv():
+    for quantity in ("rho", "laplacian"):
+        values = section.levels(quantity)
+        assert (np.diff(values) > 0).all()
+    assert np.allclose(values, -values[::-1])
+    wfn = load("h2o_631gd.wfn")
+    plane = section.plane_through(*wfn.coords[:3])
+    done = section.compute(wfn, plane, (0, 1, 2), 1.0, 12)
+    rows = list(csv.reader(io.StringIO(section.to_csv(done))))
+    assert len(rows) == done.rho.size + 1
+    last = [float(x) for x in rows[-1]]
+    assert np.allclose(last[2:5], done.points[-1, -1] * BOHR_TO_ANGSTROM, atol=1e-5)
+    assert np.isclose(last[5], done.rho[-1, -1]) and len(last) == len(rows[0])
