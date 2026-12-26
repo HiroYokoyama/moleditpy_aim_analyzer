@@ -52,6 +52,15 @@ _PROGRESS_AFTER_MS = 400  # shorter searches show no progress window
 _DASH = 0.12  # angstrom
 
 
+def dropped_file(event):
+    """The first wavefunction file of a drag, or None."""
+    for url in event.mimeData().urls():
+        path = url.toLocalFile()
+        if path.lower().endswith((".wfn", ".wfx")) and os.path.isfile(path):
+            return path
+    return None
+
+
 class SearchCancelled(Exception):
     """Raised inside the search to end it."""
 
@@ -308,11 +317,13 @@ class AimDialog(QDialog):
         self._molecule = None
         self._molecule_actors = {}  # name: (actor, its own opacity)
         self.setWindowTitle("QTAIM Analyzer")
+        self.setAcceptDrops(True)
         self.resize(860, 480)
 
         layout = QVBoxLayout(self)
         top = QHBoxLayout()
         self.open_button = QPushButton("Open WFN/WFX File...")
+        self.open_button.setToolTip("Or drop the file on this window")
         self.open_button.clicked.connect(self.choose_file)
         self.file_label = QLabel("No file loaded. All values are in atomic units.")
         self.calculate_button = QPushButton("Calculate")
@@ -453,6 +464,32 @@ class AimDialog(QDialog):
         )  # fmt: skip
         if path:
             self.load_file(path)
+
+    def dragEnterEvent(self, event):
+        """Take a wavefunction file, always as a copy.
+
+        Accepting a proposed move would make the file manager delete the original.
+        """
+        copy = Qt.DropAction.CopyAction
+        if (
+            self._worker is None
+            and event.possibleActions() & copy
+            and dropped_file(event)
+        ):
+            event.setDropAction(copy)
+            event.accept()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        self.dragEnterEvent(event)
+        if event.isAccepted():
+            path = dropped_file(event)
+            # Later, because a message would freeze the file manager until it is closed.
+            QTimer.singleShot(0, self, lambda: self.load_file(path))
 
     def state_for_project(self):
         """The file and the results, if their molecule is the one shown."""
