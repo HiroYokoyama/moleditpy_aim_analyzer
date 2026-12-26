@@ -4,16 +4,17 @@ import logging
 import os
 
 PLUGIN_NAME = "AIM Analyzer"
-PLUGIN_VERSION = "0.1.0"
+PLUGIN_VERSION = "0.2.0"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Atoms-in-molecules (QTAIM) analysis of wavefunction files (.wfn): finds the bond, "
     "ring and cage critical points of the electron density, lists their properties and "
-    "draws them with the bond paths in the 3D view."
+    "draws them with the bond paths in the 3D view. 2D maps of the density and its "
+    "Laplacian."
 )
 PLUGIN_CATEGORY = "Analysis"
 PLUGIN_TAGS = ["Analysis", "DFT"]
-PLUGIN_DEPENDENCIES = []
+PLUGIN_DEPENDENCIES = ["matplotlib"]
 PLUGIN_OPTIONAL_DEPENDENCIES = []
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
 PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9"

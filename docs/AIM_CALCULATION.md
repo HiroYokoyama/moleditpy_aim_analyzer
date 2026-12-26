@@ -1,8 +1,8 @@
 # How the Critical Points Are Found
 
-Reference for `aim_analyzer/wavefunction.py` and `aim_analyzer/topology.py`, which read a
-`.wfn` file, evaluate the electron density with its derivatives and search its critical
-points. Anyone changing them should verify the result numerically, not by eye: a wrong
+Reference for `aim_analyzer/wavefunction.py`, `aim_analyzer/topology.py` and
+`aim_analyzer/section.py`, which read a `.wfn` file, evaluate the electron density with its
+derivatives, search its critical points and map it on a plane. Anyone changing them should verify the result numerically, not by eye: a wrong
 density still gives a plausible picture. See [Verification](#6-verification).
 
 All quantities are in atomic units; lengths become angstrom only for display and export.
@@ -129,6 +129,7 @@ dashed paths only mark a small ρ (threshold in the settings), not a kind of bon
 | valence ρ and ∇²ρ at 120 points, s to g functions | `cubegen` of Gaussian | 5 × 10⁻⁵ relative |
 | ∫G | kinetic energy printed by Gaussian | 10⁻⁵ relative |
 | ∫∇²ρ | 0 | 0.05 |
+| ρ and ∇²ρ of a map | density at the point and finite differences of it | 10⁻¹² and 10⁻³ relative |
 | gradient and Hessian | finite differences | 10⁻⁵, 10⁻⁴ |
 | position and properties of every critical point | earlier results of this plugin (`critical_points.csv`) | 10⁻⁷ in ρ, 10⁻⁵ or 10⁻⁶ in the others, 10⁻³ in path length |
 | numbers of critical points | H₂O, (H₂O)₂, CH₂, C₆H₆, cubane | exact, Poincaré–Hopf |
@@ -150,6 +151,22 @@ the project file and back. The wavefunction itself is not saved, so **Calculate*
 `.wfn` file again. The saved results are shown only if their atoms match the molecule of the
 project within 0.01 Å; damaged ones are ignored and the file is opened instead. Raise
 `FORMAT` when the layout changes.
+
+### 2D maps
+
+`section.plane_through` puts the plane through three atoms: the first axis runs from the first
+to the second atom, and the offset moves the plane along the normal. Atoms on a line do not fix a
+plane; one that contains the line is then chosen and the window says so.
+`section.atoms_for_point` takes the end atoms of a BCP and adds the third atom from the nearest
+eight that brings the plane closest to the point; for ring and cage points all three are chosen
+this way.
+
+The map covers the chosen atoms and all others within 1 bohr of the plane, plus the margin.
+`section.compute` evaluates ρ and ∇²ρ at every grid point with the formulas of section 3; nothing
+is interpolated. The 3D view shows the same grid with the colors of the figure.
+
+The levels are 0.001 and 2, 4, 8 × 10ⁿ with n from −3 to 1, for ∇²ρ with both signs and zero.
+Critical points and paths are the calculated ones, projected onto the plane.
 
 ## 8. Limits
 

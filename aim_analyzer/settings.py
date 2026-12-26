@@ -47,6 +47,16 @@ DEFAULTS = {
     "label_size": 16,
     "label_bold": True,
     "color_label": "#000000",
+    "map_quantity": "laplacian",
+    "map_fill": True,
+    "map_lines": True,
+    "map_atoms": True,
+    "map_cps": True,
+    "map_paths": True,
+    "map_margin": 2.0,
+    "map_size": 150,
+    "map_tolerance": 0.2,
+    "map_opacity": 0.9,
 }
 #: What a label can say, and how the settings window calls it.
 LABEL_CONTENTS = {
@@ -68,6 +78,10 @@ LIMITS = {
     "weak_rho": (0.0, 1.0),
     "label_decimals": (1, 6),
     "label_size": (6, 72),
+    "map_margin": (0.5, 10.0),
+    "map_size": (40, 500),
+    "map_tolerance": (0.01, 2.0),
+    "map_opacity": (0.05, 1.0),
 }
 #: How the molecule itself is shown.
 MOLECULE_MODES = {
@@ -76,7 +90,13 @@ MOLECULE_MODES = {
     "translucent": "Translucent",
     "hidden": "Hidden",
 }
-CHOICES = {"label_content": LABEL_CONTENTS, "molecule": MOLECULE_MODES}
+#: What a 2D map can show.
+MAP_QUANTITIES = {"laplacian": "∇²ρ", "rho": "ρ"}
+CHOICES = {
+    "label_content": LABEL_CONTENTS,
+    "molecule": MOLECULE_MODES,
+    "map_quantity": MAP_QUANTITIES,
+}
 
 
 def sanitize(data):
