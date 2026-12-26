@@ -86,6 +86,7 @@ class MapWindow(QDialog):
             combo.addItems(
                 [report.atom_label(owner.wfn, k) for k in range(len(owner.wfn.symbols))]
             )
+            combo.setToolTip("Atom labels in the main window names the atoms in 3D")
             row.addWidget(combo)
         self.point_button = QPushButton("From Selected Point")
         self.point_button.setToolTip(
