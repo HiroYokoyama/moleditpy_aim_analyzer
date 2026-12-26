@@ -2,13 +2,14 @@
 
 ## Sample outputs
 
-The files in `sample_outputs/` were computed for this project with ORCA 6.1.1:
+The files in `sample_outputs/` come from ORCA 6.1.1 calculations made for this project:
 
 | Files | Origin |
 |---|---|
 | `*.wfn` | written by `orca_2aim` from the converged orbitals |
 | `*.out` | output of the same jobs, passed through `tools/sanitize_orca_output.py` |
 | `orca_molden_density.csv` | densities at 60 points per system, evaluated from the Molden file that `orca_2mkl` wrote for the same job, with the orbital engine of the Molden Analyzer plugin |
+| `critical_points.csv` | critical points and their properties in atomic units, computed by this plugin and written by `tools/make_reference_points.py`; it detects changes and is not an independent check |
 
 `test_fixture_privacy.py` checks that they name no user, machine or path.
 
@@ -35,6 +36,9 @@ in these systems were 1 × 10⁻⁷ bohr in position,
 5 × 10⁻¹¹ in ρ, 2 × 10⁻⁷ in ∇²ρ and 3 × 10⁻⁸ in G, V and H (atomic units). For triplet CH₂
 Multiwfn did not finish the search, from the `.wfn` or the Molden file of ORCA, so that
 system was not compared.
+
+The values in `critical_points.csv` for these five systems are the ones that were compared.
+The bond path lengths, the atoms assigned to each bond and all values of CH₂ were not.
 
 Multiwfn asks to be cited wherever it is used:
 

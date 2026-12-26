@@ -119,7 +119,7 @@ dashed paths only mark a small ρ (threshold in the settings), not a kind of bon
 
 ## 6. Verification
 
-`tests/` compares with results that ORCA wrote for the same jobs:
+`tests/` compares mainly with results that ORCA wrote for the same jobs:
 
 | Check | Reference | Tolerance |
 |---|---|---|
@@ -128,6 +128,7 @@ dashed paths only mark a small ρ (threshold in the settings), not a kind of bon
 | ∫G | kinetic energy printed by ORCA | 10⁻⁴ relative |
 | ∫∇²ρ | 0 | 0.05 |
 | gradient and Hessian | finite differences | 10⁻⁵, 10⁻⁴ |
+| position and properties of every critical point | earlier results of this plugin (`critical_points.csv`) | 10⁻⁷ in ρ, 10⁻⁵ or 10⁻⁶ in the others, 10⁻³ in path length |
 | numbers of critical points | H₂O, (H₂O)₂, CH₂, C₆H₆, cubane | exact, Poincaré–Hopf |
 
 A one-time comparison with another program is described in
