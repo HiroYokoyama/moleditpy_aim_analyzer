@@ -7,7 +7,7 @@ import re
 import numpy as np
 import pytest
 
-from aim_analyzer.wavefunction import WfnError, parse_wfn, read_wfn
+from qtaim_analyzer.wavefunction import WfnError, parse_wfn, read_wfn
 
 FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
 SYSTEMS = ["h2o_631gd", "h2o_ccpvqz", "benzene", "cubane", "water_dimer", "ch2_triplet"]
@@ -149,7 +149,7 @@ def test_missing_core_electrons_are_noticed():
 
 def test_touching_assignment_columns():
     """From centre 100 on, the I3 columns have no blanks between them."""
-    from aim_analyzer.wavefunction import _integers
+    from qtaim_analyzer.wavefunction import _integers
 
     line = "CENTRE ASSIGNMENTS  " + " 99100101102"
     assert _integers([line], 4, 102).tolist() == [99, 100, 101, 102]

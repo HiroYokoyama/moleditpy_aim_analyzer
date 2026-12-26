@@ -67,7 +67,7 @@ class MapWindow(QDialog):
         self.owner = owner
         self.section = None
         self.title = ""
-        self.setWindowTitle("AIM 2D Map")
+        self.setWindowTitle("QTAIM 2D Map")
         self.resize(820, 760)
         layout = QVBoxLayout(self)
 
@@ -340,9 +340,9 @@ class MapWindow(QDialog):
         try:
             write(path)
         except (OSError, ValueError) as exc:
-            _LOG.warning("AIM Analyzer: writing %s failed: %s", path, exc)
+            _LOG.warning("QTAIM Analyzer: writing %s failed: %s", path, exc)
             QMessageBox.critical(
-                self, "AIM Analyzer", f"Could not write the file:\n{exc}"
+                self, "QTAIM Analyzer", f"Could not write the file:\n{exc}"
             )
             return
         self.owner.context.show_status_message(f"Wrote {path}")

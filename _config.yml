@@ -1,9 +1,9 @@
-title: "AIM Analyzer"
+title: "QTAIM Analyzer"
 description: "QTAIM analysis of ORCA and Gaussian .wfn files in MoleditPy: critical points, bond paths and their properties."
-baseurl: "/moleditpy_aim_analyzer"
+baseurl: "/moleditpy_qtaim_analyzer"
 url: "https://hiroyokoyama.github.io"
 main_site_url: "https://hiroyokoyama.github.io/python_molecular_editor"
-repository: "HiroYokoyama/moleditpy_aim_analyzer"
+repository: "HiroYokoyama/moleditpy_qtaim_analyzer"
 
 markdown: kramdown
 kramdown:

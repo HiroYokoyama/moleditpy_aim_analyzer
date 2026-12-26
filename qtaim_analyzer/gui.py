@@ -1,4 +1,4 @@
-"""The AIM Analyzer window and its overlay in the 3D view."""
+"""The QTAIM Analyzer window and its overlay in the 3D view."""
 
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ class AnalysisWorker(QThread):
         except SearchCancelled:
             return
         except Exception as exc:  # noqa: BLE001 - a thread must not die silently
-            _LOG.exception("AIM Analyzer: the calculation failed")
+            _LOG.exception("QTAIM Analyzer: the calculation failed")
             self.failed.emit(str(exc))
             return
         finally:
@@ -138,7 +138,7 @@ class DrawingSettingsDialog(QDialog):
 
     def __init__(self, values, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("AIM Drawing Settings")
+        self.setWindowTitle("QTAIM Drawing Settings")
         self.values = dict(values)
         self.colors, self.spins, self.checks = {}, {}, {}
         layout = QVBoxLayout(self)
@@ -303,7 +303,7 @@ class AimDialog(QDialog):
         self._deliver = None  # takes the result of the running calculation
         self._molecule = None
         self._molecule_actors = {}  # name: (actor, its own opacity)
-        self.setWindowTitle("AIM Analyzer")
+        self.setWindowTitle("QTAIM Analyzer")
         self.resize(860, 480)
 
         layout = QVBoxLayout(self)
@@ -416,7 +416,7 @@ class AimDialog(QDialog):
             try:
                 molecule, topology = project.unpack(results)
             except ValueError as exc:
-                _LOG.warning("AIM Analyzer: the saved results are unusable: %s", exc)
+                _LOG.warning("QTAIM Analyzer: the saved results are unusable: %s", exc)
             else:
                 if self.take(molecule, path, expected):
                     self.show_result(topology)
@@ -428,9 +428,9 @@ class AimDialog(QDialog):
         try:
             return read_wfn(path)
         except (OSError, WfnError, ValueError) as exc:
-            _LOG.warning("AIM Analyzer: reading %s failed: %s", path, exc)
+            _LOG.warning("QTAIM Analyzer: reading %s failed: %s", path, exc)
             QMessageBox.critical(
-                self, "AIM Analyzer", f"Could not read the file:\n{exc}"
+                self, "QTAIM Analyzer", f"Could not read the file:\n{exc}"
             )
             return None
 
@@ -471,9 +471,9 @@ class AimDialog(QDialog):
         try:
             self.show_molecule()
         except (RuntimeError, ValueError, AttributeError) as exc:
-            _LOG.exception("AIM Analyzer: showing the molecule of %s failed", path)
+            _LOG.exception("QTAIM Analyzer: showing the molecule of %s failed", path)
             QMessageBox.warning(
-                self, "AIM Analyzer", f"The molecule could not be shown:\n{exc}"
+                self, "QTAIM Analyzer", f"The molecule could not be shown:\n{exc}"
             )
         return True
 
@@ -541,7 +541,7 @@ class AimDialog(QDialog):
         self._deliver = deliver
         self._worker = AnalysisWorker(wfn, work, self)
         self._progress = QProgressDialog("", "Cancel", 0, 100, window)
-        self._progress.setWindowTitle("AIM Analyzer")
+        self._progress.setWindowTitle("QTAIM Analyzer")
         self._progress.setWindowModality(Qt.WindowModality.WindowModal)
         self._progress.setAutoClose(False)
         self._progress.setAutoReset(False)
@@ -572,7 +572,7 @@ class AimDialog(QDialog):
         if self._worker is not None:
             self._worker.requestInterruption()
             self.context.show_status_message(
-                "AIM Analyzer: the calculation was cancelled."
+                "QTAIM Analyzer: the calculation was cancelled."
             )
 
     def _close_progress(self):
@@ -592,7 +592,7 @@ class AimDialog(QDialog):
         self._close_progress()
         self.status.setText("The calculation failed.")
         QMessageBox.critical(
-            self, "AIM Analyzer", f"The calculation failed:\n{message}"
+            self, "QTAIM Analyzer", f"The calculation failed:\n{message}"
         )
 
     # -- results ----------------------------------------------------------
@@ -623,7 +623,7 @@ class AimDialog(QDialog):
             self.map_window.draw()
 
     def export_csv(self):
-        start = os.path.splitext(self.path)[0] + "_aim.csv"
+        start = os.path.splitext(self.path)[0] + "_qtaim.csv"
         path, _ = QFileDialog.getSaveFileName(
             self, "Export Critical Points", start, "CSV files (*.csv)"
         )
@@ -633,9 +633,9 @@ class AimDialog(QDialog):
             with open(path, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(report.to_csv(self.wfn, self.topology))
         except OSError as exc:
-            _LOG.warning("AIM Analyzer: writing %s failed: %s", path, exc)
+            _LOG.warning("QTAIM Analyzer: writing %s failed: %s", path, exc)
             QMessageBox.critical(
-                self, "AIM Analyzer", f"Could not write the file:\n{exc}"
+                self, "QTAIM Analyzer", f"Could not write the file:\n{exc}"
             )
             return
         self.context.show_status_message(f"Wrote {path}")
@@ -804,7 +804,7 @@ class AimDialog(QDialog):
             )
         except (RuntimeError, AttributeError) as exc:
             self.timer.stop()
-            _LOG.warning("AIM Analyzer: following the 3D view failed: %s", exc)
+            _LOG.warning("QTAIM Analyzer: following the 3D view failed: %s", exc)
 
     def change_model(self):
         """Switch to the next way of showing the molecule."""
@@ -878,5 +878,5 @@ class AimDialog(QDialog):
             self.apply_molecule_mode("normal")
             self.clear_overlay()
         except (RuntimeError, AttributeError) as exc:  # the host is shutting down
-            _LOG.warning("AIM Analyzer: removing the 3D overlay failed: %s", exc)
+            _LOG.warning("QTAIM Analyzer: removing the 3D overlay failed: %s", exc)
         super().closeEvent(event)

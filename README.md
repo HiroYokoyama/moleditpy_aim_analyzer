@@ -1,7 +1,7 @@
-# AIM Analyzer
+# QTAIM Analyzer
 
 [![MoleditPy](https://img.shields.io/badge/MoleditPy->=5.0.0-3577F7)](https://github.com/HiroYokoyama/python_molecular_editor)
-[![CI](https://github.com/HiroYokoyama/moleditpy_aim_analyzer/actions/workflows/test.yml/badge.svg)](https://github.com/HiroYokoyama/moleditpy_aim_analyzer/actions/workflows/test.yml)
+[![CI](https://github.com/HiroYokoyama/moleditpy_qtaim_analyzer/actions/workflows/test.yml/badge.svg)](https://github.com/HiroYokoyama/moleditpy_qtaim_analyzer/actions/workflows/test.yml)
 ![License](https://img.shields.io/badge/license-LGPL--3.0--or--later-blue)
 
 A [MoleditPy](https://github.com/HiroYokoyama/python_molecular_editor) plugin for the topology
@@ -9,7 +9,7 @@ of the electron density (QTAIM, atoms in molecules). It opens a wavefunction fil
 ORCA or Gaussian, finds the bond, ring and cage critical points, lists their properties and
 draws them with the bond paths in the 3D view of the main window.
 
-![MoleditPy with the AIM Analyzer: critical points and bond paths of cubane](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_aim_analyzer/main/img/aim_analyzer.png)
+![MoleditPy with the QTAIM Analyzer: critical points and bond paths of cubane](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/qtaim_analyzer.png)
 
 *Cubane: bond (green), ring (red) and cage (blue) critical points with the bond paths.*
 
@@ -23,11 +23,11 @@ draws them with the bond paths in the 3D view of the main window.
 - Results kept in the MoleditPy project file
 - No external program needed
 
-![Water dimer with ρ labels and the drawing settings](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_aim_analyzer/main/img/drawing_settings.png)
+![Water dimer with ρ labels and the drawing settings](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/drawing_settings.png)
 
 *Water dimer: the dashed path is the hydrogen bond. The labels show ρ in atomic units.*
 
-![2D map of the Laplacian of cubane, in its window and in the 3D view](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_aim_analyzer/main/img/map_2d.png)
+![2D map of the Laplacian of cubane, in its window and in the 3D view](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/map_2d.png)
 
 *Cubane: ∇²ρ on a diagonal plane, with the critical points and bond paths that lie in it.*
 
@@ -35,7 +35,7 @@ draws them with the bond paths in the 3D view of the main window.
 
 1. Write a `.wfn` file. ORCA: `orca_2aim name` after the calculation. Gaussian: `Output=WFN` in
    the route and the file name at the end of the input.
-2. Choose **Extensions ▸ AIM Analyzer...** and open the file with **Open WFN File...** It does
+2. Choose **Extensions ▸ QTAIM Analyzer...** and open the file with **Open WFN File...** It does
    not become the current file of MoleditPy.
 3. Press **Calculate**. Small molecules take less than a second, 60 atoms about 12 s. A longer
    search shows its progress and can be cancelled; what was shown before stays.
@@ -90,7 +90,7 @@ were no results yet, the file is opened from its path or from the folder of the 
 ## Installation
 
 Install it through the MoleditPy Plugin Installer, or download it from the
-[MoleditPy Plugin Explorer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=AIM+Analyzer)
+[MoleditPy Plugin Explorer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=QTAIM+Analyzer)
 and unpack the zip into your plugins folder.
 
 ## Requirements

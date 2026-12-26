@@ -1,10 +1,10 @@
 {
-  "source": "aim_analyzer/__init__.py",
-  "title": "AIM Analyzer",
-  "package": "aim_analyzer",
-  "archive": "aim_analyzer_{version}.zip",
+  "source": "qtaim_analyzer/__init__.py",
+  "title": "QTAIM Analyzer",
+  "package": "qtaim_analyzer",
+  "archive": "qtaim_analyzer_{version}.zip",
   "assets": [
-    "aim_analyzer_{version}.zip"
+    "qtaim_analyzer_{version}.zip"
   ],
   "include": [
     "README.md",
