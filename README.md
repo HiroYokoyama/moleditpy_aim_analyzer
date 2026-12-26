@@ -51,7 +51,8 @@ draws them with the bond paths in the 3D view of the main window.
    can be added later. What is calculated already is grayed out until a file is opened again.
 
 **Model** shows the molecule as the AIM model (small atoms, thin sticks), as usual, translucent
-or not at all. This and the drawing settings are kept for later
+or not at all. **Atom labels** names the atoms in the 3D view as in the tables and the 2D map,
+which helps to choose the plane of a map. This and the drawing settings are kept for later
 sessions.
 
 | Column | Meaning (atomic units, path length in Å) |

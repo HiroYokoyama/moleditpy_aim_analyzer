@@ -759,3 +759,27 @@ def test_a_file_becomes_a_new_document(context, qapp):
     host.clear_all(skip_check=True)  # File > New still closes the window
     assert not window.isVisible()
     window.setParent(None)
+
+
+def test_atom_labels(context, qapp):
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
+    window = context.windows[plugin.WINDOW_ID]
+    actors = context.plotter.actors
+    assert "aim_names-labels" not in actors
+    window.checks["names"].setChecked(True)  # before anything is calculated
+    assert actors["aim_names-labels"] == ["O1", "H2", "H3"]
+    window.open_map()
+    combo = window.map_window.atoms[0]
+    assert [combo.itemText(k) for k in range(combo.count())] == ["O1", "H2", "H3"]
+    window.close_map()
+    calculate_and_wait(window, qapp)
+    window.change_settings({"label_BCP": True})
+    assert actors["aim_names-labels"] == ["O1", "H2", "H3"]
+    assert actors["aim_labels-labels"] == ["BCP1", "BCP2"]
+    window.checks["names"].setChecked(False)
+    assert "aim_names-labels" not in actors and "aim_labels-labels" in actors
+    window.checks["names"].setChecked(True)
+    window.close()
+    assert set(actors) == {"atoms"}
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))  # kept
+    assert "aim_names-labels" in actors

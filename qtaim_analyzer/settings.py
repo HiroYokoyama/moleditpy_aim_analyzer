@@ -29,6 +29,7 @@ DEFAULTS = {
     "show_RCP": True,
     "show_CCP": True,
     "show_paths": True,
+    "show_names": False,
     "color_BCP": "#2ca02c",
     "color_RCP": "#d62728",
     "color_CCP": "#1f77b4",

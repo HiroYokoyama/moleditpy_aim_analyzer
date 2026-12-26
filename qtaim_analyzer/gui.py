@@ -46,6 +46,8 @@ _ACTORS = [
     ),
     "aim_labels-labels",  # the names pyvista gives to the parts of "aim_labels"
     "aim_labels-points",
+    "aim_names-labels",
+    "aim_names-points",
 ]
 _POLL_MS = 250
 _PROGRESS_AFTER_MS = 400  # shorter searches show no progress window
@@ -354,7 +356,7 @@ class AimDialog(QDialog):
         shown = QHBoxLayout()
         shown.addWidget(QLabel("Show:"))
         self.checks = {}
-        for key, text in _LAYERS.items():
+        for key, text in {**_LAYERS, "names": "Atom labels"}.items():
             check = QCheckBox(text)
             check.setChecked(self.settings["show_" + key])
             check.toggled.connect(
@@ -362,6 +364,9 @@ class AimDialog(QDialog):
             )
             shown.addWidget(check)
             self.checks[key] = check
+        self.checks["names"].setToolTip(
+            "Name the atoms in the 3D view as in the tables and the 2D map"
+        )
         shown.addSpacing(12)
         shown.addWidget(QLabel("Model:"))
         self.model_choice = QComboBox()
@@ -888,6 +893,11 @@ class AimDialog(QDialog):
         if options["molecule"] == "aim":
             self.draw_model()
         self.draw_map()
+        if options["show_names"]:
+            names = [
+                report.atom_label(self.wfn, k) for k in range(len(self.wfn.symbols))
+            ]
+            self._add_labels("aim_names", self.wfn.coords * BOHR_TO_ANGSTROM, names)
         if self.topology is None:  # not calculated yet
             self.context.plotter.render()
             return
@@ -995,12 +1005,14 @@ class AimDialog(QDialog):
             ]
             if text
         ]
-        if not labels:
-            return
+        if labels:
+            positions, texts = zip(*labels)
+            self._add_labels("aim_labels", np.array(positions), list(texts))
+
+    def _add_labels(self, name, positions, texts):
+        options = self.settings
         self.context.plotter.add_point_labels(
-            np.array([position for position, _ in labels]),
-            [text for _, text in labels],
-            name="aim_labels", font_size=options["label_size"],
+            positions, texts, name=name, font_size=options["label_size"],
             bold=options["label_bold"], text_color=options["color_label"],
             shape=None, show_points=False, always_visible=True, pickable=False,
             reset_camera=False, render=False,
