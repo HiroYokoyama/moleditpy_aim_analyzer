@@ -153,7 +153,7 @@ def compute(wfn, plane, chosen, margin, size, progress=None):
 
 
 def levels(quantity):
-    """The usual contour values of QTAIM maps: 1, 2, 4, 8 times powers of ten."""
+    """The usual contour values of QTAIM maps: 2, 4, 8 times powers of ten."""
     if quantity == "rho":
         return np.array(
             [0.001] + [m * 10.0**e for e in range(-3, 2) for m in (2, 4, 8)]

@@ -49,6 +49,8 @@ _ACTORS = [
     "aim_names-labels",
     "aim_names-points",
 ]
+#: What the host draws on top of the molecule.
+_HOST_MARKS = ("selection_highlight",)
 _POLL_MS = 250
 _PROGRESS_AFTER_MS = 400  # shorter searches show no progress window
 _DASH = 0.12  # angstrom
@@ -131,14 +133,16 @@ def build_molecule(wfn):
     return result
 
 
+def same_atoms(first, second):
+    """Whether two molecules consist of the same elements in the same order."""
+    return [a.GetAtomicNum() for a in first.GetAtoms()] == [
+        a.GetAtomicNum() for a in second.GetAtoms()
+    ]
+
+
 def same_geometry(first, second, tolerance=0.01):
     """Whether two molecules have the same atoms in the same places (angstrom)."""
-    if first.GetNumAtoms() != second.GetNumAtoms() or not second.GetNumConformers():
-        return False
-    if any(
-        a.GetAtomicNum() != b.GetAtomicNum()
-        for a, b in zip(first.GetAtoms(), second.GetAtoms())
-    ):
+    if not same_atoms(first, second) or not second.GetNumConformers():
         return False
     shift = first.GetConformer().GetPositions() - second.GetConformer().GetPositions()
     return bool(abs(shift).max() < tolerance)
@@ -317,7 +321,9 @@ class AimDialog(QDialog):
         self.settings_dialog = None
         self.map_window = None
         self._deliver = None  # takes the result of the running calculation
-        self._molecule = None
+        self._molecule = None  # that of the file; the host gets a copy it may change
+        self._moved = None  # the status text from before the atoms were moved
+        self._cancelled = False
         self._molecule_actors = {}  # name: (actor, its own opacity)
         self.setWindowTitle("QTAIM Analyzer")
         self.setAcceptDrops(True)
@@ -404,6 +410,16 @@ class AimDialog(QDialog):
         self.map_button.setEnabled(False)
         self.map_button.clicked.connect(self.open_map)
         bottom.addWidget(self.map_button)
+        self.unselect_button = QPushButton("Unselect")
+        self.unselect_button.setToolTip(
+            "Remove the mark of the selected critical point"
+        )
+        self.unselect_button.setEnabled(False)
+        self.unselect_button.clicked.connect(self.unselect)
+        self.table.itemSelectionChanged.connect(
+            lambda: self.unselect_button.setEnabled(bool(self.table.selectedItems()))
+        )
+        bottom.addWidget(self.unselect_button)
         self.export_button = QPushButton("Export CSV...")
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self.export_csv)
@@ -494,13 +510,15 @@ class AimDialog(QDialog):
         if event.isAccepted():
             path = dropped_file(event)
             # Later, because a message would freeze the file manager until it is closed.
-            QTimer.singleShot(0, self, lambda: self.load_file(path))
+            QTimer.singleShot(
+                0, self, lambda: self.isVisible() and self.load_file(path)
+            )
 
     def state_for_project(self):
         """The file and the results, if their molecule is the one shown."""
         if not self.path or not self.isVisible():
             return {}
-        if self.wfn is None or self.context.current_molecule is not self._molecule:
+        if not self.is_shown():
             return {}
         state = {"wfn": os.path.abspath(self.path)}
         if self.topology is not None:
@@ -604,10 +622,27 @@ class AimDialog(QDialog):
             )
         return True
 
+    def is_shown(self):
+        """Whether the host shows the molecule of the file, with its atoms in place.
+
+        The host moves atoms within its molecule and makes a new one on undo, so only
+        the geometry tells.
+        """
+        current = self.context.current_molecule
+        return (
+            self.wfn is not None
+            and current is not None
+            and same_geometry(self._molecule, current)
+        )
+
     def show_molecule(self):
+        from rdkit import Chem
+
         self._molecule = build_molecule(self.wfn)
-        self.context.current_molecule = self._molecule
-        self.context.draw_molecule_3d(self._molecule)
+        self._moved = None
+        shown = Chem.Mol(self._molecule)
+        self.context.current_molecule = shown
+        self.context.draw_molecule_3d(shown)
         self.note_molecule_actors()
         self.timer.start()
         self.context.enter_3d_viewer_mode()
@@ -617,11 +652,15 @@ class AimDialog(QDialog):
     def note_molecule_actors(self):
         """Remember what the host drew for the molecule, with its own opacity."""
         plotter = self.context.plotter
-        self._molecule_actors = {
-            name: (actor, actor.GetProperty().GetOpacity())
-            for name, actor in (dict(plotter.actors) if plotter else {}).items()
-            if actor.IsA("vtkActor") and name not in _ACTORS
-        }
+        before = self._molecule_actors
+        self._molecule_actors = {}
+        for name, actor in (dict(plotter.actors) if plotter else {}).items():
+            if name in _ACTORS or name in _HOST_MARKS or not actor.IsA("vtkActor"):
+                continue
+            known, opacity = before.get(name, (None, None))
+            if known is not actor:  # the opacity of a known one may be changed already
+                opacity = actor.GetProperty().GetOpacity()
+            self._molecule_actors[name] = (actor, opacity)
 
     def apply_molecule_mode(self, mode):
         """Show what the host drew normally, translucent or not at all."""
@@ -686,6 +725,7 @@ class AimDialog(QDialog):
         if self._worker is not None:
             return
         self._deliver = deliver
+        self._cancelled = False
         self._worker = AnalysisWorker(wfn, work, self)
         self._update_buttons()
         self._progress = QProgressDialog("", "Cancel", 0, 100, window)
@@ -704,9 +744,8 @@ class AimDialog(QDialog):
 
     def finish(self, result):
         """Hand over a result, unless its molecule has gone meanwhile."""
-        if self._worker is None or self._worker.isInterruptionRequested():
-            return
-        if self.wfn is None or self.context.current_molecule is not self._molecule:
+        # A finished thread forgets the request to end, so the choice is noted here.
+        if self._worker is None or self._cancelled or self.wfn is None:
             return
         self._deliver(result)
 
@@ -719,6 +758,7 @@ class AimDialog(QDialog):
         """End the calculation; what was shown before it stays."""
         self._atoms_next = False
         if self._worker is not None:
+            self._cancelled = True
             self._worker.requestInterruption()
             self.context.show_status_message(
                 "QTAIM Analyzer: the calculation was cancelled."
@@ -756,7 +796,10 @@ class AimDialog(QDialog):
 
     def take_basins(self, basins):
         """Show the result of an integration."""
+        rows = self.table.selectionModel().selectedRows()
         self.show_result(self.topology, basins)
+        if rows:  # the points are the same, so keep the marked one
+            self.table.selectRow(rows[0].row())
         self.tabs.setCurrentWidget(self.atom_table)
         self.context.mark_project_modified()
 
@@ -888,6 +931,8 @@ class AimDialog(QDialog):
         import pyvista as pv
 
         self.clear_overlay()
+        if not self.is_shown():
+            return
         options = self.settings
         self.refresh_molecule()
         if options["molecule"] == "aim":
@@ -967,16 +1012,33 @@ class AimDialog(QDialog):
         try:
             if self.context.plotter is None or not self.host_has_redrawn():
                 return
-            if self.context.current_molecule is self._molecule:
+            if self.is_shown():
+                if self._moved is not None:
+                    self.status.setText(self._moved)
+                    self._moved = None
                 self.draw()
+                return
+            current = self.context.current_molecule
+            if current is not None and same_atoms(self._molecule, current):
+                # Moved atoms: the results come back if this is undone.
+                if self._moved is None:
+                    self._moved = self.status.text()
+                self.status.setText(
+                    "The atoms are not where the file has them, so nothing is drawn. "
+                    "Undo the change, or open the file again."
+                )
+                self.apply_molecule_mode("normal")
+                self.note_molecule_actors()
+                self.clear_overlay()
                 return
             # Another molecule is shown now: this one's points do not belong to it.
             self.timer.stop()
             self._molecule_actors = {}
             if self._worker is not None:  # its result is of no use any more
+                self._cancelled = True
                 self._worker.requestInterruption()
             self.close_map()
-            self.wfn, self._molecule = None, None
+            self.wfn, self._molecule, self._moved = None, None, None
             self._forget_results()
             self._update_buttons()
             self.map_button.setEnabled(False)
@@ -1023,10 +1085,14 @@ class AimDialog(QDialog):
         rows = self.table.selectionModel().selectedRows()
         return self.topology.points[rows[0].row()] if self.topology and rows else None
 
+    def unselect(self):
+        self.table.setCurrentItem(None)
+        self.table.clearSelection()
+
     def draw_selected(self):
         """Mark the critical point of the selected row."""
         plotter = self.context.plotter
-        if self.topology is None or plotter is None:
+        if self.topology is None or plotter is None or not self.is_shown():
             return
         import pyvista as pv
 
@@ -1052,6 +1118,8 @@ class AimDialog(QDialog):
     def _leave(self):
         """End the calculation and take the overlay away; may be called twice."""
         self.timer.stop()
+        if self.settings_dialog is not None:  # a change there would draw again
+            self.settings_dialog.close()
         self._atoms_next = False
         worker, self._worker = self._worker, None
         if worker is not None:

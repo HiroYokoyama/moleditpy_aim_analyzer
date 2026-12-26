@@ -13,6 +13,8 @@ pytest.importorskip("PySide6")
 pytest.importorskip("rdkit")
 pv = pytest.importorskip("pyvista")
 
+from rdkit import Chem
+
 import qtaim_analyzer as plugin
 
 FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
@@ -247,7 +249,7 @@ def test_model_survives_host_redraw(context, qapp):
 
 def test_another_molecule_ends_the_overlay(context, qapp):
     window = open_and_wait(context, qapp, "h2o_631gd.wfn")
-    context.current_molecule = object()
+    context.current_molecule = Chem.Mol()
     context.draw_molecule_3d(None)
     window.follow_host()
     assert set(context.plotter.actors) == {"atoms"}
@@ -258,7 +260,7 @@ def test_another_molecule_during_the_search(context, qapp):
     open_file(context, os.path.join(FOLDER, "benzene.wfn"))
     window = context.windows[plugin.WINDOW_ID]
     window.calculate_button.click()
-    context.current_molecule = object()
+    context.current_molecule = Chem.Mol()
     context.draw_molecule_3d(None)
     window.follow_host()
     assert window._worker.wait(60000)
@@ -501,7 +503,7 @@ def test_map_ends_with_its_molecule(context, qapp):
     assert window.map_window is None and "aim_map" not in context.plotter.actors
     window.map_button.click()
     assert window.map_window.atoms[0].count() == 16
-    context.current_molecule = object()
+    context.current_molecule = Chem.Mol()
     context.draw_molecule_3d(None)
     window.follow_host()
     assert window.map_window is None and not window.map_button.isEnabled()
@@ -615,7 +617,7 @@ def test_another_molecule_during_a_map(context, qapp):
     window.map_window.spins["map_size"].setValue(500)
     window.map_window.draw_button.click()
     worker = window._worker
-    context.current_molecule = object()
+    context.current_molecule = Chem.Mol()
     context.plotter.actors["atoms"] = MagicMock()
     window.follow_host()
     assert worker.isInterruptionRequested() and window.map_window is None
@@ -783,3 +785,121 @@ def test_atom_labels(context, qapp):
     assert set(actors) == {"atoms"}
     open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))  # kept
     assert "aim_names-labels" in actors
+
+
+def test_unselect(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    actors, button = context.plotter.actors, window.unselect_button
+    assert not button.isEnabled()
+    window.table.selectRow(1)
+    assert "aim_selected" in actors and button.isEnabled()
+    button.click()
+    assert "aim_selected" not in actors and not button.isEnabled()
+    assert window.selected_point() is None and window.table.currentRow() == -1
+    window.draw()
+    assert "aim_selected" not in actors and "aim_BCP" in actors
+
+    window.table.selectRow(0)  # the same row can be selected again
+    assert "aim_selected" in actors and button.isEnabled()
+    window.load_file(os.path.join(FOLDER, "cubane.wfn"))
+    assert not button.isEnabled() and "aim_selected" not in actors
+
+
+def move_atom(context, by):
+    """As the 3D tools of the host do: in place, then drawn again."""
+    conformer = context.current_molecule.GetConformer()
+    position = conformer.GetAtomPosition(1)
+    position.x += by
+    conformer.SetAtomPosition(1, position)
+    context.draw_molecule_3d(context.current_molecule)
+
+
+def test_moved_atoms_hide_the_overlay_until_undone(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.integrate()
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    before, status = Chem.Mol(context.current_molecule), window.status.text()
+    drawn = set(context.plotter.actors)
+
+    move_atom(context, 0.5)
+    window.follow_host()
+    window.table.selectRow(1)
+    window.draw()
+    assert set(context.plotter.actors) == {"atoms"}
+    assert context.plotter.actors["atoms"].GetVisibility()
+    assert "not where the file" in window.status.text() and context.save() == {}
+    move_atom(context, 0.5)
+    window.follow_host()
+    window.table.clearSelection()
+
+    context.current_molecule = before  # undo makes a new molecule
+    context.draw_molecule_3d(before)
+    window.follow_host()
+    assert set(context.plotter.actors) == drawn
+    assert window.status.text() == status and window.basins is not None
+    assert context.save()["results"]["basins"]
+
+
+def test_opacity_does_not_add_up(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.change_settings({"molecule": "translucent", "molecule_opacity": 0.25})
+    actors = context.plotter.actors
+    kept = actors["atoms"]
+    for _ in range(3):
+        actors["bonds"] = pv.Actor()
+        actors["selection_highlight"] = mark = pv.Actor()
+        mark.GetProperty().SetOpacity(0.3)
+        window.note_molecule_actors()
+        window.follow_host()
+        window.draw()
+        assert kept.GetProperty().GetOpacity() == 0.25
+        assert mark.GetProperty().GetOpacity() == 0.3
+    window.close()
+    assert kept.GetProperty().GetOpacity() == 1.0
+
+
+def test_settings_window_closes_with_the_main_window(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.open_settings()
+    dialog = window.settings_dialog
+    window.close()
+    assert not dialog.isVisible()
+    assert set(context.plotter.actors) == {"atoms"}
+
+
+def test_cancel_after_the_end_of_the_search(context, qapp):
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
+    window = context.windows[plugin.WINDOW_ID]
+    window.atoms_check.setChecked(True)
+    window.calculate_button.click()
+    assert window._worker.wait(60000)  # its result is not delivered yet
+    window.cancel()
+    qapp.processEvents()
+    assert window.topology is None and window._worker is None
+    calculate_and_wait(window, qapp)  # the next one is not cancelled
+    assert window.topology is not None
+    assert window._worker is None or window._worker.wait(60000)
+
+
+def test_selection_survives_the_integration(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.table.selectRow(1)
+    window.integrate()
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    assert window.basins is not None and window.table.currentRow() == 1
+    assert "aim_selected" in context.plotter.actors
+
+
+def test_file_dropped_on_a_closing_window(context, qapp, monkeypatch):
+    from qtaim_analyzer import gui
+
+    context.menus["Extensions/QTAIM Analyzer..."]()
+    window = context.windows[plugin.WINDOW_ID]
+    path = os.path.join(FOLDER, "cubane.wfn")
+    monkeypatch.setattr(gui, "dropped_file", lambda _event: path)
+    window.dropEvent(MagicMock(possibleActions=lambda: gui.Qt.DropAction.CopyAction))
+    window.close()
+    qapp.processEvents()
+    assert window.wfn is None and context.current_molecule is None

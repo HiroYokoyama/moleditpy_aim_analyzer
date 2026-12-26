@@ -104,12 +104,14 @@ def unpack(data):
                     paths=[_numbers(path, None, 3) for path in item["paths"]],
                 )
             )
+        count = len(symbols) + sum(p.kind == "NCP" for p in points)
+        if any(not 0 <= a < count for p in points for a in p.atoms):
+            raise ValueError("unexpected atoms")
         electrons = float(_numbers(data["electrons"]))
         everything = float(_numbers(data.get("all_electrons", electrons)))
         basins = None
         if data.get("basins") is not None:
             saved = data["basins"]
-            count = len(symbols) + sum(p.kind == "NCP" for p in points)
             shared = saved["delocalization"]
             basins = Basins(
                 *(

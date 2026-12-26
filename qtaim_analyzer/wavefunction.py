@@ -25,7 +25,9 @@ TYPE_POWERS = (
     + [(2, 1, 1), (1, 2, 1), (1, 1, 2)]
 )
 
-_REAL = re.compile(r"[-+]?\d*\.\d+(?:[DdEe][-+]?\d+)?")
+#: Fortran leaves out the letter of an exponent with three digits: 0.123-100.
+_REAL = re.compile(r"[-+]?\d*\.\d+(?:[DdEe][-+]?\d+|[-+]\d{3}(?![\d.]))?")
+_NO_LETTER = re.compile(r"(?<=[\d.])(?=[-+]\d{3}$)")
 _HEADER = re.compile(
     r"(\d+)\s+MOL(?:ECULAR)?\s+ORBITALS?\s+(\d+)\s+PRIMITIVES?\s+(\d+)\s+NUCLEI",
     re.IGNORECASE,
@@ -49,7 +51,7 @@ class WfnError(ValueError):
 
 
 def _number(text):
-    return float(text.replace("D", "E").replace("d", "e"))
+    return float(_NO_LETTER.sub("E", text.replace("D", "E").replace("d", "e")))
 
 
 def _integers(lines, count, highest):
@@ -445,6 +447,8 @@ class _Sections:
             raise WfnError(f"The section <{name}> cannot be read.") from exc
         if count is not None and len(values) != count:
             raise WfnError(f"The section <{name}> does not hold {count} values.")
+        if kind is float and not np.isfinite(values).all():
+            raise WfnError(f"The section <{name}> holds values that are no numbers.")
         return np.array(values)
 
 

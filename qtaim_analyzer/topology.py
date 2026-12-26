@@ -19,6 +19,8 @@ KIND_NAMES = {
 }
 #: A maximum this close to a nucleus is the nucleus itself.
 _NUCLEUS_RADIUS = 0.1
+#: Without a cusp, the maximum of a light atom lies this far from it at most.
+_MAXIMUM_SHIFT = 0.3
 _SAME_POINT = 0.01
 _MIN_DENSITY = 1e-6
 _PAIR_RANGE = 12.0
@@ -132,10 +134,37 @@ def _newton(wfn, points, advance, steps=80):
     return np.concatenate(found) if found else np.zeros((0, 3))
 
 
-def _merge(wfn, known, new):
-    """*known* with the points of *new* that are neither in it nor at a nucleus."""
-    points = list(known)
+def _nuclear_maxima(wfn):
+    """The density maximum that belongs to each nucleus, ghost atoms left out.
+
+    Gaussian functions have no cusp: in small basis sets the maximum of a hydrogen atom
+    is up to 0.2 bohr away from the nucleus, towards the bond. The nucleus itself stands
+    in where the density has no maximum near it.
+    """
     nuclei = wfn.coords[wfn.charges > 0]
+    x = nuclei.copy()
+    done = np.zeros(len(x), dtype=bool)
+    for _ in range(60):
+        _, grad, hess, _ = wfn.derivatives(x)
+        values, vectors = np.linalg.eigh(hess)
+        inner = np.einsum("nji,nj->ni", vectors, grad)
+        # Uphill in every direction, also where the density is not concave yet.
+        step = np.einsum(
+            "nij,nj->ni", vectors, inner / np.maximum(np.abs(values), 1e-12)
+        )
+        length = np.linalg.norm(step, axis=1)
+        done = (length < 1e-6) & (values < 0).all(axis=1)
+        if done.all():
+            break
+        x = x + step * np.minimum(1.0, 0.05 / np.maximum(length, 1e-30))[:, None]
+    near = np.linalg.norm(x - nuclei, axis=1) < _MAXIMUM_SHIFT
+    return np.where((done & near)[:, None], x, nuclei)
+
+
+def _merge(wfn, maxima, known, new):
+    """*known* with the points of *new* that are neither in it nor belong to a nucleus."""
+    points = list(known)
+    nuclei = np.vstack([wfn.coords[wfn.charges > 0], maxima])
     for x in new:
         if np.linalg.norm(nuclei - x, axis=1).min() < _NUCLEUS_RADIUS:
             continue
@@ -193,8 +222,12 @@ def _classify(wfn, positions):
     return points
 
 
-def _trace(wfn, starts, attractors, advance, step=0.04, limit=1500):
-    """Follow the density uphill from *starts*; (path, attractor index or None) each."""
+def _trace(wfn, starts, attractors, ends_at, advance, step=0.04, limit=1500):
+    """Follow the density uphill from *starts*; (path, attractor index or None) each.
+
+    A path ends near an attractor or its point of *ends_at*, which completes it. One
+    that comes from the far side of a hydrogen atom passes the nucleus first.
+    """
     x = np.array(starts, dtype=float)
     paths = [[p.copy()] for p in x]
     ends = [None] * len(x)
@@ -215,18 +248,21 @@ def _trace(wfn, starts, attractors, advance, step=0.04, limit=1500):
         k4 = direction(at + step * k3)
         at = at + step / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
         x[active] = at
-        dist = np.linalg.norm(at[:, None] - attractors[None], axis=2)
+        dist = np.minimum(
+            np.linalg.norm(at[:, None] - attractors[None], axis=2),
+            np.linalg.norm(at[:, None] - ends_at[None], axis=2),
+        )
         hit = dist.min(axis=1) < 2 * step
         for row, index in enumerate(active):
             paths[index].append(at[row].copy())
             if hit[row]:
                 ends[index] = int(dist[row].argmin())
-                paths[index].append(attractors[ends[index]].copy())
+                paths[index].append(ends_at[ends[index]].copy())
         active = active[~hit]
     return [(np.array(p), e) for p, e in zip(paths, ends)]
 
 
-def _bond_paths(wfn, points, advance):
+def _bond_paths(wfn, nuclear, points, advance):
     bonds = [p for p in points if p.kind == "BCP"]
     if not bonds:
         return
@@ -234,9 +270,11 @@ def _bond_paths(wfn, points, advance):
     # Ghost atoms attract nothing; the numbers of the others stay as in the file.
     real = np.flatnonzero(wfn.charges > 0)
     numbers = [*real, *range(len(wfn.coords), len(wfn.coords) + len(maxima))]
-    attractors = np.vstack([wfn.coords[real]] + [m[None] for m in maxima])
+    others = [m[None] for m in maxima]
+    attractors = np.vstack([nuclear, *others])
+    ends_at = np.vstack([wfn.coords[real], *others])
     starts = [b.position + s * 0.02 * b.axis for b in bonds for s in (-1, 1)]
-    traced = _trace(wfn, starts, attractors, advance)
+    traced = _trace(wfn, starts, attractors, ends_at, advance)
     for bond, first, second in zip(bonds, traced[::2], traced[1::2]):
         halves = [
             (np.vstack([bond.position, path]), end) for path, end in (first, second)
@@ -265,7 +303,8 @@ def analyze(wfn, progress=None):
     real = wfn.charges > 0  # ghost atoms are no maxima
     n_nuclei = int(real.sum())
     advance = stage("Searching between the atoms...")
-    positions = _merge(wfn, [], _newton(wfn, _atom_seeds(wfn.coords), advance))
+    nuclear = _nuclear_maxima(wfn)
+    positions = _merge(wfn, nuclear, [], _newton(wfn, _atom_seeds(wfn.coords), advance))
     points = _classify(wfn, positions)
     rings = [p.position for p in points if p.kind == "RCP"]
     if len(rings) > 1:
@@ -273,15 +312,15 @@ def analyze(wfn, progress=None):
         seeds = [(a + b) / 2 for a, b in combinations(rings, 2)] + [
             np.mean(rings, axis=0)
         ]
-        positions = _merge(wfn, positions, _newton(wfn, seeds, advance))
+        positions = _merge(wfn, nuclear, positions, _newton(wfn, seeds, advance))
         points = _classify(wfn, positions)
     if not Topology(points, n_nuclei).complete:
         advance = stage("Searching on a grid...")
         found = _newton(wfn, _grid_seeds(wfn.coords), advance)
-        positions = _merge(wfn, positions, found)
+        positions = _merge(wfn, nuclear, positions, found)
         points = _classify(wfn, positions)
     points.sort(key=lambda p: -p.rho)  # numbers the maxima as in the final order
-    _bond_paths(wfn, points, stage("Following the bond paths..."))
+    _bond_paths(wfn, nuclear, points, stage("Following the bond paths..."))
     order = list(KIND_NAMES)
     points.sort(key=lambda p: (order.index(p.kind), p.atoms or (10**9,), -p.rho))
     numbers = dict.fromkeys(KIND_NAMES, 0)
