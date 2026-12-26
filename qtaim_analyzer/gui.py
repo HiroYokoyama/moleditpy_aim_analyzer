@@ -832,6 +832,7 @@ class AimDialog(QDialog):
         table = self.tabs.currentWidget()
         if table is self.table:
             name, text = "qtaim", report.to_csv(self.wfn, self.topology)
+            version = self.topology.version
         elif self.basins is None:
             self.status.setText(
                 "Check the atomic charges and press Calculate to fill this table first."
@@ -843,6 +844,9 @@ class AimDialog(QDialog):
         else:
             rows = report.pair_rows(self.wfn, self.topology, self.basins)
             name, text = "shared", report.table_csv(report.PAIR_COLUMNS, rows)
+        if table is not self.table:
+            version = self.basins.version
+        text = report.csv_header(self.path, version) + text
         title = "Export " + self.tabs.tabText(self.tabs.currentIndex())
         start = f"{os.path.splitext(self.path)[0]}_{name}.csv"
         path, _ = QFileDialog.getSaveFileName(self, title, start, "CSV files (*.csv)")

@@ -10,6 +10,8 @@ from itertools import combinations
 
 import numpy as np
 
+from . import PLUGIN_VERSION
+
 KINDS = {-3: "NCP", -1: "BCP", 1: "RCP", 3: "CCP"}
 KIND_NAMES = {
     "NCP": "Nuclear",
@@ -75,6 +77,7 @@ class Topology:
 
     points: list
     n_nuclei: int
+    version: str = PLUGIN_VERSION  # that calculated it; empty if unknown
 
     def of_kind(self, kind):
         return [p for p in self.points if p.kind == kind]

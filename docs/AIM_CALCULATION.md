@@ -219,7 +219,8 @@ project there is no reset, because it would empty that project.
 `project.py` turns the critical points, bond paths and atom positions into plain numbers for
 the project file and back. The wavefunction itself is not saved, so **Calculate** reads the
 `.wfn` file again. Basins are saved with their table values, not their surfaces. The saved results are shown only if their atoms match the molecule of the
-project within 0.01 Å; damaged ones are ignored and the file is opened instead. Raise
+project within 0.01 Å; damaged ones are ignored and the file is opened instead. They
+note the plugin version that calculated them, which goes into exported CSV files. Raise
 `FORMAT` when the layout changes.
 
 ### 2D maps

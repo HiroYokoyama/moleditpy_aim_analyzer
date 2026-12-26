@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -31,6 +32,7 @@ def pack(wfn, topology, basins=None):
     """The results in types that JSON knows."""
     data = {
         "format": FORMAT,
+        "version": topology.version,
         "symbols": list(wfn.symbols),
         "coords": np.round(wfn.coords, 8).tolist(),
         "electrons": float(wfn.electrons),
@@ -55,6 +57,7 @@ def pack(wfn, topology, basins=None):
     if basins is not None:
         shared = basins.delocalization
         data["basins"] = {
+            "version": basins.version,
             "electrons": np.round(basins.electrons, 8).tolist(),
             "charges": np.round(basins.charges, 8).tolist(),
             "laplacian": np.round(basins.laplacian, 8).tolist(),
@@ -72,6 +75,12 @@ def _numbers(value, *shape):
     if not fits or not np.isfinite(array).all():
         raise ValueError("unexpected numbers")
     return array
+
+
+def _version(value):
+    """The version of the plugin noted with results; those before 0.5.1 have none."""
+    known = isinstance(value, str) and re.fullmatch(r"\d+(\.\d+){1,3}", value)
+    return value if known else ""
 
 
 def unpack(data):
@@ -119,11 +128,12 @@ def unpack(data):
                     for k in ("electrons", "charges", "laplacian")
                 ),
                 None if shared is None else _numbers(shared, count, count),
+                version=_version(saved.get("version")),
             )
     except (KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError(f"damaged results: {exc}") from exc
     return (
         SavedMolecule(symbols, coords, electrons, cores, everything),
-        Topology(points, n_nuclei),
+        Topology(points, n_nuclei, _version(data.get("version"))),
         basins,
     )
