@@ -306,6 +306,7 @@ class AimDialog(QDialog):
         self.wfn = None
         self.topology = None
         self.basins = None
+        self.opening = False  # the reset of the document comes from this window
         self._atoms_next = False  # integrate as soon as the search has ended
         self.path = ""
         self._worker = None
@@ -513,7 +514,7 @@ class AimDialog(QDialog):
                 if self.take(molecule, path, expected):
                     self.show_result(topology, basins)
                 return
-        self.load_file(path, expected)
+        self.load_file(path, expected, new_document=False)
 
     def read(self, path):
         """The Wavefunction in *path*, or None after telling the user why not."""
@@ -526,20 +527,46 @@ class AimDialog(QDialog):
             )
             return None
 
-    def load_file(self, path, expected=None):
+    def load_file(self, path, expected=None, new_document=True):
         """Read *path* and show its molecule. Calculate starts the search.
 
-        With *expected*, a file that does not hold that molecule is not shown.
+        With *expected*, a file that does not hold that molecule is not shown. The
+        molecule becomes a new document, except while the host opens a project.
         """
         if self._worker is not None:
             self.status.setText("A calculation is still running.")
             return
         wfn = self.read(path)
-        if wfn is None or not self.take(wfn, path, expected):
+        if wfn is None or (new_document and not self.reset_document()):
+            return
+        if not self.take(wfn, path, expected):
             return
         self.status.setText("Press Calculate to search the critical points.")
-        if expected is None:
-            self.context.mark_project_modified()
+        host = self.context.get_main_window()
+        if new_document and host is not None:
+            host.edit_actions_manager.reset_history()
+            host.set_has_unsaved_changes(False)
+            host.state_manager.update_window_title()
+
+    def reset_document(self):
+        """Empty the host as its own 3D files do; False if the user keeps the document.
+
+        Otherwise the drawing, file name and undo history of the last molecule stay, and
+        saving would write them together with the new one.
+        """
+        host = self.context.get_main_window()
+        if host is None:
+            return True
+        if not host.state_manager.check_unsaved_changes():
+            return False
+        self.close_map()
+        self.clear_overlay()
+        self.opening = True
+        try:
+            host.edit_actions_manager.clear_all(skip_check=True)
+        finally:
+            self.opening = False
+        return True
 
     def take(self, wfn, path, expected):
         """Make *wfn* the current one and show its molecule, if it is *expected*."""

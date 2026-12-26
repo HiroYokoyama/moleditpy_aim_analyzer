@@ -349,7 +349,7 @@ def test_project_keeps_the_results(context, qapp, tmp_path):
     copied = tmp_path / "dimer.wfn"
     shutil.copy(os.path.join(FOLDER, "water_dimer.wfn"), copied)
     window = open_and_wait(context, qapp, copied)
-    assert context.modified == 2  # opened, calculated
+    assert context.modified == 1  # calculated
 
     def cells():
         table = window.table
@@ -362,7 +362,7 @@ def test_project_keeps_the_results(context, qapp, tmp_path):
     molecule = context.current_molecule
     copied.unlink()  # the results do not need the file
     window = reload(context, qapp, state, molecule)
-    assert window._worker is None and context.modified == 2
+    assert window._worker is None and context.modified == 1
     assert cells() == before and window.status.text() == status
     assert {"aim_BCP", "aim_paths", "aim_atoms"} <= set(context.plotter.actors)
     again = context.save()
@@ -696,3 +696,66 @@ def test_drop_a_file_on_the_window(context, qapp, tmp_path):
     assert window._worker.wait(60000)
     qapp.processEvents()
     assert window.topology is not None
+
+
+def test_a_file_becomes_a_new_document(context, qapp):
+    from PySide6.QtWidgets import QWidget
+
+    log = []
+
+    class Host(QWidget):
+        keep = False
+
+        def __init__(self):
+            super().__init__()
+            self.state_manager = self.edit_actions_manager = self
+
+        def check_unsaved_changes(self):
+            log.append("ask")
+            return not self.keep
+
+        def clear_all(self, skip_check):
+            assert skip_check  # it was asked already
+            log.append("clear")
+            context.current_molecule = None
+            context.plotter.actors.clear()
+            for reset in context.resets:
+                reset()
+
+        def reset_history(self):
+            log.append(("history", context.current_molecule.GetNumAtoms()))
+
+        def set_has_unsaved_changes(self, value):
+            log.append(("unsaved", value))
+
+        def update_window_title(self):
+            log.append("title")
+
+    host = Host()
+    context.get_main_window = lambda: host
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    assert log == ["ask", "clear", ("history", 3), ("unsaved", False), "title"]
+    assert window.isVisible() and window.timer.isActive()
+    assert "aim_BCP" in context.plotter.actors
+
+    host.keep = True  # Cancel in the question of the host
+    del log[:]
+    before = context.current_molecule
+    window.load_file(os.path.join(FOLDER, "cubane.wfn"))
+    assert log == ["ask"] and context.current_molecule is before
+    assert window.topology is not None and "aim_BCP" in context.plotter.actors
+
+    host.keep = False
+    window.load_file(os.path.join(FOLDER, "cubane.wfn"))
+    assert context.current_molecule.GetNumAtoms() == 16
+    assert window.isVisible() and window.topology is None
+
+    # A project that is being opened must not be emptied.
+    del log[:]
+    context.load({"wfn": os.path.join(FOLDER, "cubane.wfn")})
+    qapp.processEvents()
+    assert log == [] and context.current_molecule.GetNumAtoms() == 16
+
+    host.clear_all(skip_check=True)  # File > New still closes the window
+    assert not window.isVisible()
+    window.setParent(None)
