@@ -104,6 +104,10 @@ and bond paths.
 
 Maps are not saved in the project file.
 
+Exported CSV files start with comment lines (`#`): the version of the plugin, the wavefunction file
+and, for results from a project, the version that calculated them if it was another one. Skip them
+with `comment="#"` in pandas. Images hold the version in their metadata.
+
 ### Projects
 
 A project saved while the window is open keeps the results and the full path of the wavefunction file.

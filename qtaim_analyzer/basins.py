@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import PLUGIN_VERSION
+
 _SPACING = 0.15
 _MARGIN = 7.0
 _REACH = 9.0  # longest ray
@@ -41,6 +43,7 @@ class Basins:
     charges: np.ndarray
     laplacian: np.ndarray  # its integral; zero for an exact basin
     delocalization: np.ndarray = None  # (basin, basin), None if spins are unknown
+    version: str = PLUGIN_VERSION  # that calculated it; empty if unknown
 
     @property
     def localization(self):

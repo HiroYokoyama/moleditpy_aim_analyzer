@@ -172,3 +172,23 @@ def test_saved_atoms_must_exist(atoms):
     data["points"][0]["atoms"] = atoms
     with pytest.raises(ValueError):
         project.unpack(data)
+
+
+@pytest.mark.parametrize(
+    "saved, text",
+    [("0.9.9", "v0.9.9"), (None, "0.5.0 or earlier"), ("1\n2", "0.5.0 or earlier")],
+)
+def test_version_of_saved_results(saved, text):
+    from qtaim_analyzer import PLUGIN_VERSION, project
+
+    wfn = load("h2o_631gd")
+    data = project.pack(wfn, analyze(wfn))
+    assert data["version"] == PLUGIN_VERSION
+    data["version"] = saved
+    if saved is None:
+        del data["version"]
+    version = project.unpack(data)[1].version
+    lines = report.csv_header("folder/water.wfn", version).splitlines()
+    assert len(lines) == 3 and "Calculated with" in lines[2] and text in lines[2]
+    assert project.pack(wfn, project.unpack(data)[1])["version"] == version
+    assert len(report.csv_header("water.wfn").splitlines()) == 2

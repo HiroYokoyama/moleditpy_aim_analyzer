@@ -351,16 +351,24 @@ class MapWindow(QDialog):
     def export_csv(self):
         def write(path):
             with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(report.csv_header(self.owner.path))
                 handle.write(section.to_csv(self.section))
 
         self._save("Export Map", ".csv", "CSV files (*.csv)", write)
 
     def save_image(self):
+        def write(path):
+            key = {".png": "Software", ".svg": "Creator", ".pdf": "Creator"}.get(
+                os.path.splitext(path)[1].lower()
+            )
+            note = {"metadata": {key: report.stamp()}} if key else {}
+            self.figure.savefig(path, dpi=300, **note)
+
         self._save(
             "Save Map Image",
             ".png",
             "PNG (*.png);;SVG (*.svg);;PDF (*.pdf)",
-            lambda path: self.figure.savefig(path, dpi=300),
+            write,
         )
 
     def closeEvent(self, event):
