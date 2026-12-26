@@ -297,6 +297,7 @@ class AimDialog(QDialog):
         self.wfn = None
         self.topology = None
         self.basins = None
+        self._atoms_next = False  # integrate as soon as the search has ended
         self.path = ""
         self._worker = None
         self._progress = None
@@ -315,20 +316,28 @@ class AimDialog(QDialog):
         self.open_button.clicked.connect(self.choose_file)
         self.file_label = QLabel("No file loaded. All values are in atomic units.")
         self.calculate_button = QPushButton("Calculate")
-        self.calculate_button.setToolTip("Search the critical points of this file")
+        self.calculate_button.setToolTip("Calculate what is checked below")
         self.calculate_button.setEnabled(False)
         self.calculate_button.clicked.connect(self.calculate)
         top.addWidget(self.open_button)
         top.addWidget(self.calculate_button)
-        self.basin_button = QPushButton("Integrate Atoms")
-        self.basin_button.setToolTip(
-            "Charges and shared electrons of the atoms, from their basins"
-        )
-        self.basin_button.setEnabled(False)
-        self.basin_button.clicked.connect(self.integrate)
-        top.addWidget(self.basin_button)
         top.addWidget(self.file_label, 1)
         layout.addLayout(top)
+
+        wanted = QHBoxLayout()
+        wanted.addWidget(QLabel("Calculate:"))
+        self.points_check = QCheckBox("Critical points and bond paths")
+        self.points_check.setChecked(True)
+        self.atoms_check = QCheckBox("Atomic charges and shared electrons")
+        self.atoms_check.setToolTip(
+            "Integrates the basins of the atoms, which takes much longer.\n"
+            "Needs the critical points; they are searched too if there are none yet."
+        )
+        for check in (self.points_check, self.atoms_check):
+            check.toggled.connect(self._update_buttons)
+            wanted.addWidget(check)
+        wanted.addStretch(1)
+        layout.addLayout(wanted)
 
         shown = QHBoxLayout()
         shown.addWidget(QLabel("Show:"))
@@ -415,10 +424,25 @@ class AimDialog(QDialog):
 
     def _forget_results(self):
         self.topology = self.basins = None
+        self._atoms_next = False
         for table in (self.table, self.atom_table, self.pair_table):
             table.setRowCount(0)
         self.export_button.setEnabled(False)
-        self.basin_button.setEnabled(False)
+
+    def _update_buttons(self):
+        """Gray out what is calculated already, and Calculate if nothing is left."""
+        free = self._worker is None
+        left = False
+        for check, result in (
+            (self.points_check, self.topology),
+            (self.atoms_check, self.basins),
+        ):
+            if result is not None:
+                check.setChecked(True)
+            check.setEnabled(free and result is None)
+            left = left or (check.isChecked() and result is None)
+        self.open_button.setEnabled(free)
+        self.calculate_button.setEnabled(free and left and self.wfn is not None)
 
     # -- loading ----------------------------------------------------------
 
@@ -493,7 +517,9 @@ class AimDialog(QDialog):
         self.clear_overlay()
         self.wfn, self.path = wfn, path
         self._forget_results()
-        self.calculate_button.setEnabled(True)
+        self.points_check.setChecked(True)
+        self.atoms_check.setChecked(False)
+        self._update_buttons()
         self.map_button.setEnabled(True)
         cores = wfn.all_electrons - wfn.electrons
         extra = f" and {cores:.0f} core electrons" if cores > 0.5 else " electrons"
@@ -557,7 +583,11 @@ class AimDialog(QDialog):
         return wfn
 
     def calculate(self):
-        """Search the critical points."""
+        """Calculate what is checked and not there yet."""
+        if self.topology is not None:
+            if self.atoms_check.isChecked() and self.basins is None:
+                self.integrate()
+            return
         wfn = self.wavefunction() if self._worker is None else None
         if wfn is not None:
             self.start(wfn, lambda report: analyze(wfn, report), self.take_result, self)
@@ -582,11 +612,9 @@ class AimDialog(QDialog):
         """
         if self._worker is not None:
             return
-        self.open_button.setEnabled(False)
-        self.calculate_button.setEnabled(False)
-        self.basin_button.setEnabled(False)
         self._deliver = deliver
         self._worker = AnalysisWorker(wfn, work, self)
+        self._update_buttons()
         self._progress = QProgressDialog("", "Cancel", 0, 100, window)
         self._progress.setWindowTitle("QTAIM Analyzer")
         self._progress.setWindowModality(Qt.WindowModality.WindowModal)
@@ -616,6 +644,7 @@ class AimDialog(QDialog):
 
     def cancel(self):
         """End the calculation; what was shown before it stays."""
+        self._atoms_next = False
         if self._worker is not None:
             self._worker.requestInterruption()
             self.context.show_status_message(
@@ -632,9 +661,10 @@ class AimDialog(QDialog):
     def _work_ended(self):
         self._close_progress()
         self._worker = None
-        self.open_button.setEnabled(True)
-        self.calculate_button.setEnabled(self.wfn is not None)
-        self.basin_button.setEnabled(self.topology is not None)
+        self._update_buttons()
+        if self._atoms_next:
+            self._atoms_next = False
+            self.integrate()
 
     def show_failure(self, message):
         self._close_progress()
@@ -646,8 +676,9 @@ class AimDialog(QDialog):
     # -- results ----------------------------------------------------------
 
     def take_result(self, topology):
-        """Show the result of a search."""
+        """Show the result of a search; the atoms follow if they are wanted."""
         self.show_result(topology)
+        self._atoms_next = self.atoms_check.isChecked()
         self.context.mark_project_modified()
 
     def take_basins(self, basins):
@@ -659,13 +690,13 @@ class AimDialog(QDialog):
     def show_result(self, topology, basins=None):
         self._forget_results()
         self.topology, self.basins = topology, basins
+        self._update_buttons()
         self._fill(self.table, [report.row(self.wfn, p) for p in topology.points])
         text = report.summary(self.wfn, topology)
         if basins is not None:
             self._fill(self.atom_table, report.atom_rows(self.wfn, basins))
             self._fill(self.pair_table, report.pair_rows(self.wfn, topology, basins))
             text += "\n" + report.basin_summary(basins, self.wfn.all_electrons)
-        self.basin_button.setEnabled(self._worker is None)
         cores = self.wfn.missing_cores()
         if cores:
             names = ", ".join(report.atom_label(self.wfn, k) for k in cores)
@@ -685,7 +716,9 @@ class AimDialog(QDialog):
         if table is self.table:
             name, text = "qtaim", report.to_csv(self.wfn, self.topology)
         elif self.basins is None:
-            self.status.setText("Press Integrate Atoms to fill this table first.")
+            self.status.setText(
+                "Check the atomic charges and press Calculate to fill this table first."
+            )
             return
         elif table is self.atom_table:
             rows = report.atom_rows(self.wfn, self.basins)
@@ -863,7 +896,7 @@ class AimDialog(QDialog):
             self.close_map()
             self.wfn, self._molecule = None, None
             self._forget_results()
-            self.calculate_button.setEnabled(False)
+            self._update_buttons()
             self.map_button.setEnabled(False)
             self.clear_overlay()
             self.status.setText(

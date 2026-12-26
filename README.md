@@ -41,11 +41,13 @@ draws them with the bond paths in the 3D view of the main window.
    at the end of the input.
 2. Choose **Extensions ▸ QTAIM Analyzer...** and open the file with **Open WFN/WFX File...** It
    does not become the current file of MoleditPy.
-3. Press **Calculate**. Small molecules take less than a second, 60 atoms about 12 s. A longer
-   search shows its progress and can be cancelled; what was shown before stays.
+3. Check what you want and press **Calculate**. The critical points of small molecules take less
+   than a second, of 60 atoms about 12 s. A longer calculation shows its progress and can be
+   cancelled; what was shown before stays.
 4. Select a row of the table to mark that critical point. **Export CSV...** saves the table that
    is shown.
-5. Press **Integrate Atoms** for the charges and the shared electrons.
+5. The charges and shared electrons of the atoms are off at first, because they take longer. They
+   can be added later. What is calculated already is grayed out until a file is opened again.
 
 **Change Model** switches the molecule between the AIM model (small atoms, thin sticks), the
 normal view, a translucent one and none. This and the drawing settings are kept for later
@@ -65,9 +67,9 @@ relation. If they do not, some are missing.
 
 ### Atoms
 
-**Integrate Atoms** divides the molecule into atomic basins, bounded by the surfaces that no
-gradient path of ρ crosses, and integrates over each. Water takes a few seconds and benzene about
-20 s; the time grows with the size of the molecule.
+**Atomic charges and shared electrons** divides the molecule into atomic basins, bounded by the
+surfaces that no gradient path of ρ crosses, and integrates over each. Water takes a few seconds
+and benzene about 20 s; the time grows with the size of the molecule.
 
 | Column | Meaning |
 | :--- | :--- |

@@ -263,6 +263,9 @@ def test_another_molecule_during_the_search(context, qapp):
 def test_progress_and_cancel(context, qapp):
     window = open_and_wait(context, qapp, "water_dimer.wfn")
     status, modified = window.status.text(), context.modified
+    assert not window.points_check.isEnabled()  # calculated already
+    assert not window.calculate_button.isEnabled()
+    window.atoms_check.setChecked(True)
     window.calculate_button.click()
     worker, progress = window._worker, window._progress
     stages = []
@@ -285,7 +288,19 @@ def test_progress_and_cancel(context, qapp):
     qapp.processEvents()
     assert window._progress is None and context.modified == modified + 1
     assert all(text and 0 <= percent <= 100 for text, percent in stages)
-    assert any("bond paths" in text for text, _ in stages)
+    assert any("surfaces" in text for text, _ in stages)
+    assert not window.atoms_check.isEnabled()
+    assert not window.calculate_button.isEnabled()
+    open_file(
+        context, os.path.join(FOLDER, "h2o_631gd.wfn")
+    )  # everything is open again
+    assert window.points_check.isEnabled() and window.atoms_check.isEnabled()
+    assert window.points_check.isChecked() and not window.atoms_check.isChecked()
+    window.calculate_button.click()
+    window._worker.progress.connect(lambda *args: stages.append(args))
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    assert all(text and 0 <= percent <= 100 for text, percent in stages)
 
 
 def test_cancel_before_the_first_result(context, qapp):
@@ -346,7 +361,9 @@ def test_project_keeps_the_results(context, qapp, tmp_path):
     assert again["wfn"] == state["wfn"]
     assert len(again["results"]["points"]) == len(state["results"]["points"])
 
-    # Calculating again does need it.
+    # The atoms do need it.
+    assert not window.points_check.isEnabled() and window.atoms_check.isEnabled()
+    window.atoms_check.setChecked(True)
     from qtaim_analyzer import gui
 
     shown = []
@@ -358,7 +375,7 @@ def test_project_keeps_the_results(context, qapp, tmp_path):
     window.calculate_button.click()
     assert window._worker.wait(60000)
     qapp.processEvents()
-    assert cells() == before
+    assert cells() == before and window.basins is not None
 
 
 def test_project_with_unusable_state(context, qapp, tmp_path):
@@ -519,12 +536,21 @@ def test_map_from_saved_results(context, qapp, tmp_path):
 def test_integration_of_the_atoms(context, qapp, tmp_path, monkeypatch):
     open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
     window = context.windows[plugin.WINDOW_ID]
-    assert not window.basin_button.isEnabled()
-    calculate_and_wait(window, qapp)
-    assert window.basin_button.isEnabled()
-    window.integrate()
+    assert window.points_check.isChecked() and not window.atoms_check.isChecked()
+    window.points_check.setChecked(False)
+    assert not window.calculate_button.isEnabled()  # nothing to calculate
+    window.atoms_check.setChecked(True)
+    calculate_and_wait(window, qapp)  # the points come first, although not asked for
+    assert window.topology is not None and window.basins is None
+    points = window.topology
+    window.cancel()  # the points stay
     assert window._worker.wait(60000)
     qapp.processEvents()
+    assert window.topology is points and window.basins is None
+    window.calculate_button.click()  # now only the atoms
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    assert window._worker is None and window.topology is points
     assert window.basins is not None and window.atom_table.rowCount() == 3
     assert window.tabs.currentWidget() is window.atom_table
     assert window.pair_table.rowCount() == 2  # H-H is below the limit
@@ -536,12 +562,14 @@ def test_integration_of_the_atoms(context, qapp, tmp_path, monkeypatch):
     window.export_csv()
     assert target.read_text().startswith("Atom,Electrons,Charge")
     state = json.loads(json.dumps(context.save()))
-    window.calculate()  # new critical points end the integration
-    assert window._worker.wait(60000)
-    qapp.processEvents()
+    molecule = context.current_molecule
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
     assert window.basins is None and window.atom_table.rowCount() == 0
-    window = reload(context, qapp, state, context.current_molecule)
+    window = reload(context, qapp, state, molecule)
     assert window.basins is not None and window.atom_table.rowCount() == 3
+    for check in (window.points_check, window.atoms_check):  # known from the project
+        assert check.isChecked() and not check.isEnabled()
+    assert not window.calculate_button.isEnabled()
 
 
 def test_core_electrons_of_a_wfx_file_are_named(context, qapp):
