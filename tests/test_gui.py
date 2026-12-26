@@ -514,3 +514,31 @@ def test_map_from_saved_results(context, qapp, tmp_path):
     window.map_window.spins["map_size"].setValue(40)
     map_and_wait(window, qapp)  # reads the file again
     assert window.map_window.section is not None and window.table.rowCount() == 5
+
+
+def test_integration_of_the_atoms(context, qapp, tmp_path, monkeypatch):
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
+    window = context.windows[plugin.WINDOW_ID]
+    assert not window.basin_button.isEnabled()
+    calculate_and_wait(window, qapp)
+    assert window.basin_button.isEnabled()
+    window.integrate()
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    assert window.basins is not None and window.atom_table.rowCount() == 3
+    assert window.tabs.currentWidget() is window.atom_table
+    assert window.pair_table.rowCount() == 2  # H-H is below the limit
+    assert "electrons found" in window.status.text()
+    target = tmp_path / "atoms.csv"
+    monkeypatch.setattr(
+        plugin.gui.QFileDialog, "getSaveFileName", lambda *_: (str(target), "")
+    )
+    window.export_csv()
+    assert target.read_text().startswith("Atom,Electrons,Charge")
+    state = json.loads(json.dumps(context.save()))
+    window.calculate()  # new critical points end the integration
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    assert window.basins is None and window.atom_table.rowCount() == 0
+    window = reload(context, qapp, state, context.current_molecule)
+    assert window.basins is not None and window.atom_table.rowCount() == 3

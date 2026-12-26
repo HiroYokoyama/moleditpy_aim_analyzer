@@ -1,8 +1,9 @@
-# How the Critical Points Are Found
+# How the Critical Points and Basins Are Calculated
 
-Reference for `qtaim_analyzer/wavefunction.py`, `qtaim_analyzer/topology.py` and
-`qtaim_analyzer/section.py`, which read a `.wfn` file, evaluate the electron density with its
-derivatives, search its critical points and map it on a plane. Anyone changing them should verify the result numerically, not by eye: a wrong
+Reference for `qtaim_analyzer/wavefunction.py`, `qtaim_analyzer/topology.py`,
+`qtaim_analyzer/section.py` and `qtaim_analyzer/basins.py`, which read a `.wfn` or `.wfx` file,
+evaluate the electron density with its derivatives, search its critical points, map it on a plane
+and integrate it over the atoms. Anyone changing them should verify the result numerically, not by eye: a wrong
 density still gives a plausible picture. See [Verification](#6-verification).
 
 All quantities are in atomic units; lengths become angstrom only for display and export.
@@ -10,7 +11,7 @@ All quantities are in atomic units; lengths become angstrom only for display and
 ## 1. Overview
 
 ```
-.wfn file → Wavefunction → critical points → bond paths → table, CSV, 3D view
+file      → Wavefunction → critical points → bond paths → table, CSV, 3D view
             wavefunction.py   topology.py                  report.py, gui.py, project.py
 ```
 
@@ -25,7 +26,7 @@ the signs of the three eigenvalues of the Hessian of ρ:
 | − + + | (3,+1) | RCP | inside a ring |
 | + + + | (3,+3) | CCP | inside a cage |
 
-## 2. Reading the `.wfn` file
+## 2. Reading the file
 
 A `.wfn` file lists primitive Cartesian Gaussians, already uncontracted and normalized. Each
 orbital is `phi_i(r) = sum_p C[i][p] * x^l y^m z^n * exp(-alpha_p * r_A^2)` with `x, y, z`
@@ -39,6 +40,20 @@ conventions are involved, so `mo_engine.py` of the other analyzers is not used h
 - A file without its `END DATA` line, or whose blocks do not match the header, is refused.
 - `missing_cores` compares ρ at each nucleus with Z³. Where the 1s electrons are absent (an
   effective core potential), the window warns that values near that atom are unreliable.
+
+### `.wfx` files and core electrons
+
+`parse_wfx` reads the sections of a `.wfx` file, which hold the same data with more digits.
+ORCA writes some closing tags behind the last number, so they need not be on their own line.
+
+For atoms with an effective core potential, Gaussian adds an *Additional Electron Density
+Function*: the density of the replaced electrons as a sum of s Gaussians `c exp(-a r^2)`.
+`Wavefunction._core` adds it to ρ, its gradient and its Hessian. For iodine and silver with
+def2-SVP it integrates to 28 electrons. ORCA 6.1.1 writes no such section, neither to `.wfn` nor
+to `.wfx`, so there the warning remains. The plugin has no core densities of its own.
+
+G has no core contribution, because the file has no orbitals for it. G, V and H are therefore
+meaningful only where the core density is negligible, as at a usual BCP.
 
 ## 3. Density and derivatives
 
@@ -117,6 +132,38 @@ orbitals G is that of the non-interacting system, so V and H are approximations,
 QTAIM programs. A negative H at a BCP is commonly read as a covalent contribution [2]. The
 dashed paths only mark a small ρ (threshold in the settings), not a kind of bond.
 
+### Basins
+
+`basins.integrate` sends 600 rays from each nucleus and NNA, spread evenly as a Fibonacci
+lattice. On each ray it finds the radii where the owner of the points changes:
+
+1. `_owner` follows the gradient uphill (second-order Runge–Kutta, 0.12 bohr or less per step)
+   until the path enters a sphere around a maximum that no path can leave.
+2. `_surfaces` tests points 0.25 bohr apart (0.5 beyond 4 bohr) with longer steps, then halves
+   each interval in which the owner changes seven times. A ray may leave and enter a basin again.
+3. Each part of a ray has Gauss–Legendre points, starting anew at 0.04, 0.3, 1.2 and 3 bohr. Rays
+   end at 9 bohr.
+
+The gradient on the paths is interpolated from a 0.15 bohr grid, except within 1.2 bohr of a
+nucleus (0.8 for hydrogen). There the interpolation is too coarse; using it moved the charge of
+oxygen in water by 0.003. The integrand itself is never interpolated.
+
+With `S_ij(A)`, the overlap of orbitals i and j in basin A, and the occupations `n` of one spin:
+
+```
+N(A)       = integral of rho over A          q(A) = Z(A) - N(A)
+LI(A)      = sum over spins, i, j  sqrt(n_i n_j) S_ij(A)^2
+DI(A, B)   = 2 * sum over spins, i, j  sqrt(n_i n_j) S_ij(A) S_ij(B)
+```
+
+For a single determinant LI(A) + ½ Σ DI(A, B) = N(A) [3]. The formula is also applied to
+Kohn–Sham orbitals. With fractional occupations it is an approximation. Core electrons from an
+effective core potential count in N and q but not in LI and DI. If the file does not tell the
+spins, LI and DI are left out.
+
+`Integral of Laplacian` is the integral for the orbitals alone. It vanishes for an exact basin and
+so shows errors of the surface.
+
 ## 6. Verification
 
 `tests/` compares mainly with results that ORCA and Gaussian wrote for the same jobs:
@@ -130,6 +177,10 @@ dashed paths only mark a small ρ (threshold in the settings), not a kind of bon
 | ∫G | kinetic energy printed by Gaussian | 10⁻⁵ relative |
 | ∫∇²ρ | 0 | 0.05 |
 | ρ and ∇²ρ of a map | density at the point and finite differences of it | 10⁻¹² and 10⁻³ relative |
+| ρ and derivatives from `.wfx` and `.wfn` | the two files that ORCA wrote for one job | 10⁻⁵ relative |
+| ∫ρ with core density, HI | 54 electrons | 10⁻³ in the formula, 5 × 10⁻³ over the basins |
+| electrons of the basins, water | 10, and LI + ½ Σ DI for each atom | 2 × 10⁻³ |
+| charges of water | value converged with rays, points and steps | 2 × 10⁻³ |
 | gradient and Hessian | finite differences | 10⁻⁵, 10⁻⁴ |
 | position and properties of every critical point | earlier results of this plugin (`critical_points.csv`) | 10⁻⁷ in ρ, 10⁻⁵ or 10⁻⁶ in the others, 10⁻³ in path length |
 | numbers of critical points | H₂O, (H₂O)₂, CH₂, C₆H₆, cubane | exact, Poincaré–Hopf |
@@ -148,7 +199,7 @@ the window closes. If the host shows another molecule, the results are cleared.
 
 `project.py` turns the critical points, bond paths and atom positions into plain numbers for
 the project file and back. The wavefunction itself is not saved, so **Calculate** reads the
-`.wfn` file again. The saved results are shown only if their atoms match the molecule of the
+`.wfn` file again. Basins are saved with their table values, not their surfaces. The saved results are shown only if their atoms match the molecule of the
 project within 0.01 Å; damaged ones are ignored and the file is opened instead. Raise
 `FORMAT` when the layout changes.
 
@@ -170,8 +221,9 @@ Critical points and paths are the calculated ones, projected onto the plane.
 
 ## 8. Limits
 
-- No atomic basins: no AIM charges or delocalization indices.
-- Only `.wfn`, not `.wfx`; functions up to g.
+- Functions up to g.
+- Core densities only from `.wfx` files that contain them.
+- Charges are accurate to about 0.002 with 600 rays.
 - The number of start points grows with the third power of the atoms that lie close
   together. A 60-atom stack of benzene molecules took about 12 s.
 
@@ -181,3 +233,5 @@ Critical points and paths are the calculated ones, projected onto the plane.
    [doi:10.1021/cr00005a013](https://doi.org/10.1021/cr00005a013)
 2. D. Cremer, E. Kraka, *Angew. Chem. Int. Ed. Engl.* **23**, 627–628 (1984),
    [doi:10.1002/anie.198406271](https://doi.org/10.1002/anie.198406271)
+3. X. Fradera, M. A. Austen, R. F. W. Bader, *J. Phys. Chem. A* **103**, 304–314 (1999),
+   [doi:10.1021/jp983362q](https://doi.org/10.1021/jp983362q)

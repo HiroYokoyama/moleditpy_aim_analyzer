@@ -311,7 +311,7 @@ class AimDialog(QDialog):
 
         layout = QVBoxLayout(self)
         top = QHBoxLayout()
-        self.open_button = QPushButton("Open WFN File...")
+        self.open_button = QPushButton("Open WFN/WFX File...")
         self.open_button.clicked.connect(self.choose_file)
         self.file_label = QLabel("No file loaded. All values are in atomic units.")
         self.calculate_button = QPushButton("Calculate")
@@ -548,7 +548,7 @@ class AimDialog(QDialog):
         if not same_geometry(build_molecule(wfn), self._molecule):
             self.status.setText(
                 f"{os.path.basename(self.path)} holds another molecule by now. "
-                "Open it with Open WFN File... to analyze it."
+                "Open it with Open WFN/WFX File... to analyze it."
             )
             return None
         self.wfn = wfn

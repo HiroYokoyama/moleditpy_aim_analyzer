@@ -3,7 +3,7 @@
 ## Sample outputs
 
 The files in `sample_outputs/` come from calculations of small textbook molecules (water,
-its dimer, triplet CH₂, benzene, cubane) made for this project with ORCA 6.1.1 and, where the
+its dimer, triplet CH₂, benzene, cubane, hydrogen iodide) made for this project with ORCA 6.1.1 and, where the
 name starts with `gaussian_`, with Gaussian 16 (B3LYP):
 
 | Files | Origin |
@@ -11,6 +11,8 @@ name starts with `gaussian_`, with Gaussian 16 (B3LYP):
 | `*.wfn` | written by `orca_2aim` from the converged orbitals |
 | `*.out` | output of the same jobs, passed through `tools/sanitize_orca_output.py` |
 | `orca_molden_density.csv` | densities at 60 points per system, evaluated from the Molden file that `orca_2mkl` wrote for the same job, with the orbital engine of the Molden Analyzer plugin |
+| `h2o_def2svp.*` | `.wfn` and `.wfx` that ORCA wrote for one job, B3LYP/def2-SVP |
+| `gaussian_hi_ecp.wfx` | written by Gaussian (`Output=WFX`), B3LYP/def2-SVP with the core density of iodine; title changed |
 | `gaussian_*.wfn` | written by Gaussian (`Output=WFN`) |
 | `gaussian_*.log` | output of the same jobs, passed through `tools/sanitize_gaussian_log.py` |
 | `gaussian_cubegen.csv` | density without the 1s core and Laplacian at 60 grid points per system, taken from cubes that `cubegen` wrote for the same jobs |
@@ -44,6 +46,21 @@ system was not compared.
 
 The values in `critical_points.csv` for these five systems are the ones that were compared.
 The bond path lengths, the atoms assigned to each bond and all values of CH₂ and of the Gaussian files were not.
+
+The atomic basins were compared with the same program (basin analysis, mixed grids with exact
+refinement of the boundaries):
+
+| Quantity | This plugin | Multiwfn, 0.10 bohr | Multiwfn, 0.06 bohr |
+|---|---|---|---|
+| q(O), water RHF/6-31G(d) | −1.1651 | −1.1682 | −1.1680 |
+| ∫∇²ρ over O, same | 0.0003 | 0.0067 | 0.0036 |
+| q(O), donor of the water dimer | −1.2576 | −1.2672 | −1.2650 |
+| q(H), benzene | 0.024 | 0.023 to 0.029 | |
+| DI(C, C) of a bond, benzene | 1.400 | 1.402 | |
+
+The values of this plugin for water and the dimer are those with 1500 or more rays. The
+differences of up to 0.01 in the charges come at least partly from the grid of Multiwfn, whose
+charge of the dimer moves towards the value of this plugin when the grid is refined.
 
 Multiwfn asks to be cited wherever it is used:
 

@@ -4,13 +4,13 @@ import logging
 import os
 
 PLUGIN_NAME = "QTAIM Analyzer"
-PLUGIN_VERSION = "0.2.0"
+PLUGIN_VERSION = "0.3.0"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
-    "Atoms-in-molecules (QTAIM) analysis of wavefunction files (.wfn): finds the bond, "
+    "Atoms-in-molecules (QTAIM) analysis of wavefunction files (.wfn, .wfx): finds the bond, "
     "ring and cage critical points of the electron density, lists their properties and "
     "draws them with the bond paths in the 3D view. 2D maps of the density and its "
-    "Laplacian."
+    "Laplacian. Atomic charges and shared electrons from the atomic basins."
 )
 PLUGIN_CATEGORY = "Analysis"
 PLUGIN_TAGS = ["Analysis", "DFT"]

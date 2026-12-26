@@ -210,17 +210,18 @@ class Wavefunction:
         """Density (N,), Laplacian of the orbital part (N,), orbitals (N, orbital)."""
         out = [[], [], []]
         for part in self._chunks(points):
-            phi, first, curve = self._laplacian_terms(part)
+            phi, first, curve = self._fast_terms(part, True)
             out[0].append((phi * phi) @ self.occupations + self._core(part)[0])
             curve = 2 * (sum(d * d for d in first) + phi * curve) @ self.occupations
             out[1].append(curve)
             out[2].append(phi)
         return tuple(np.concatenate(part) for part in out)
 
-    def _laplacian_terms(self, points):
-        """Orbitals, their three first derivatives and their Laplacians.
+    def _fast_terms(self, points, curved):
+        """Orbitals, their three first derivatives and, if *curved*, their Laplacians.
 
-        As _orbitals, but with one array for the Laplacian instead of six.
+        As _orbitals, but every Gaussian of a shell is calculated only once, and there
+        is one array for the Laplacian instead of six.
         """
         delta = points[:, None, :] - self.coords[None, :, :]
         square = (delta**2).sum(axis=2)
@@ -264,6 +265,8 @@ class Wavefunction:
                     matrix[rows] * power[rows, axis, None]
                 )
             first.append(total)
+        if not curved:
+            return value @ matrix, first, None
         degree = 2 * power.sum(axis=1) + 3
         curve = (slope * (degree - 2 * alpha * square[:, center])) @ matrix
         for axis in range(3):
@@ -288,7 +291,7 @@ class Wavefunction:
         """Density (N,) and its gradient (N, 3)."""
         rho, grad = [], []
         for part in self._chunks(points):
-            phi, *first = self._orbitals(part, 1)
+            phi, first, _ = self._fast_terms(part, False)
             weighted = phi * self.occupations
             core = self._core(part)
             rho.append((weighted * phi).sum(axis=1) + core[0])

@@ -9,7 +9,6 @@ quantities are evaluated directly. No Qt here; atomic units throughout.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import pairwise
 
 import numpy as np
 
@@ -19,12 +18,12 @@ _REACH = 9.0  # longest ray
 _CUTS = (0.04, 0.3, 1.2, 3.0)  # the quadrature starts anew at these radii
 _MIN_DENSITY = 1e-6  # rays are searched for the surface down to here
 _STEP = 0.12  # length of a step uphill
+# Closer to a nucleus the gradient is not interpolated (hydrogen, other elements).
+_NEAR = (0.8, 1.2)
 _COARSE_STEP = 0.25  # where only the interval with the surface is looked for
 _MAX_STEPS = 400
 _HALVINGS = 7
-_CELLS = 4  # cells of directions from pole to pole, twice as many around
-_TOLERANCE = 5e-4  # electrons, for each cell of directions
-_MAX_SPLITS = 5
+_RAYS = 600  # from each maximum
 _GAUSSIAN_CUTOFF = 36.0
 _MAX_POINTS = 40_000_000
 
@@ -101,37 +100,13 @@ def _factors(x, center, alpha, power):
     return d**n * gauss, (n * lower - 2 * a * d ** (n + 1)) * gauss
 
 
-def _first_cells(count):
-    """Equal cells (cos theta, phi, width of both) that cover all directions."""
-    u, phi = np.meshgrid(
-        -1 + (2 * np.arange(count) + 1) / count,
-        (np.arange(2 * count) + 0.5) * np.pi / count,
-        indexing="ij",
-    )
-    size = np.ones(u.size)
-    return np.stack(
-        [u.ravel(), phi.ravel(), 2 / count * size, np.pi / count * size], axis=1
-    )
-
-
-def _split(cells):
-    """The four quarters of each cell, one cell after the other."""
-    signs = np.array([(i, j) for i in (-0.25, 0.25) for j in (-0.25, 0.25)])
-    out = np.repeat(cells, 4, axis=0)
-    out[:, :2] += np.tile(signs, (len(cells), 1)) * out[:, 2:]
-    out[:, 2:] /= 2
-    return out
-
-
-def _directions(cells):
-    """Four Gauss points in each cell: unit vectors, and the weight of each."""
-    g = 0.5 / np.sqrt(3)
-    signs = np.array([(i, j) for i in (-g, g) for j in (-g, g)])
-    at = np.repeat(cells, 4, axis=0)
-    u, phi = (at[:, :2] + np.tile(signs, (len(cells), 1)) * at[:, 2:]).T
-    sine = np.sqrt(1 - u**2)
-    unit = np.stack([sine * np.cos(phi), sine * np.sin(phi), u], axis=1)
-    return unit, at[:, 2] * at[:, 3] / 4
+def _directions(count):
+    """Unit vectors spread evenly over the sphere (a Fibonacci lattice)."""
+    k = np.arange(count) + 0.5
+    z = 1 - 2 * k / count
+    turn = np.pi * (1 + np.sqrt(5)) * k
+    flat = np.sqrt(1 - z**2)
+    return np.stack([flat * np.cos(turn), flat * np.sin(turn), z], axis=1)
 
 
 class _Field:
@@ -154,6 +129,8 @@ class _Field:
             for k in range(3):
                 change = 2 * np.einsum("iyz,iyz->yz", weighted, first[k])
                 values[i, :, :, k] = change + core_first[k]
+        self.wfn = grid.wfn
+        self.near = np.where(grid.wfn.charges > 1, _NEAR[1], _NEAR[0])
         self.values = values.reshape(-1, 3)
         self.rho = rho.ravel()
         self.strides = np.array([grid.shape[1] * grid.shape[2], grid.shape[2], 1])
@@ -170,7 +147,22 @@ class _Field:
         return self.rho[self._cells(points)[1]]
 
     def direction(self, points):
-        """Unit vectors uphill at *points*, by cubic interpolation."""
+        """Unit vectors uphill at *points*.
+
+        Near the nuclei the grid is too coarse for the interpolation, and there the
+        gradient comes from the wavefunction.
+        """
+        away = np.linalg.norm(points[:, None] - self.wfn.coords[None], axis=2)
+        near = (away < self.near).any(axis=1)
+        out = np.empty((len(points), 3))
+        if near.any():
+            out[near] = self.wfn.gradient(points[near])[1]
+        if not near.all():
+            out[~near] = self._interpolated(points[~near])
+        return out / np.maximum(np.linalg.norm(out, axis=1), 1e-30)[:, None]
+
+    def _interpolated(self, points):
+        """The gradient by cubic interpolation."""
         t, index = self._cells(points)
         t = t.astype(np.float32)
         a, b, c = t + 1, t - 1, t - 2
@@ -179,8 +171,7 @@ class _Field:
         )
         weights = w[:, 0, :, None, None] * w[:, 1, None, :, None] * w[:, 2, None, None]
         nodes = self.values[index[:, None] + self.offsets]
-        grad = np.matmul(weights.reshape(len(t), 1, -1), nodes)[:, 0]
-        return grad / np.maximum(np.linalg.norm(grad, axis=1), 1e-30)[:, None]
+        return np.matmul(weights.reshape(len(t), 1, -1), nodes)[:, 0]
 
 
 def _capture_radii(wfn, centers, unit):
@@ -218,39 +209,58 @@ def _owner(field, points, centers, radii, check, step=_STEP):
             break
         check()
         at = x[active]
-        middle = at + 0.5 * step * field.direction(at)
-        x[active] = at + step * field.direction(middle)
+        # The paths bend more sharply near the nuclei.
+        nearest = away[~hit].min(axis=1)
+        length = step * np.clip(nearest / _NEAR[1], 0.2, 1.0)[:, None]
+        middle = at + 0.5 * length * field.direction(at)
+        x[active] = at + length * field.direction(middle)
     return owner
 
 
-def _surfaces(field, a, centers, radii, unit, check):
-    """Radii at which each ray from maximum *a* enters or leaves its basin."""
-    start = radii[a]
-    trial = np.concatenate(
-        [np.arange(start, 4.0, 0.25), np.arange(4.0, _REACH + 0.1, 0.5)]
-    )
-    points = centers[a] + trial[:, None, None] * unit[None]
-    rho = field.density(points.reshape(-1, 3)).reshape(len(trial), -1)
-    dense = rho > _MIN_DENSITY
-    mine = np.ones(dense.shape, dtype=bool)
-    mine[1:] = False
-    todo = dense.copy()
-    todo[0] = False
-    mine[todo] = _owner(field, points[todo], centers, radii, check, _COARSE_STEP) == a
-    # Beyond the last dense point nothing changes any more.
-    for k in range(1, len(trial)):
-        mine[k] = np.where(dense[k], mine[k], mine[k - 1])
-    row, ray = np.nonzero(mine[1:] != mine[:-1])
-    low, high, first = trial[row], trial[row + 1], mine[row, ray]
-    for _ in range(_HALVINGS):
+def _surfaces(field, centers, radii, unit, report):
+    """For each maximum and ray, the radii at which the ray enters or leaves the basin."""
+    owned = []  # maximum, ray, two radii between which the owner changes, first is own
+    for a, center in enumerate(centers):
+        done = 0.5 * a / len(centers)
+
+        def check(done=done):
+            report("Finding the surfaces of the atoms...", done)
+
+        trial = np.concatenate(
+            [np.arange(radii[a], 4.0, 0.25), np.arange(4.0, _REACH + 0.1, 0.5)]
+        )
+        points = center + trial[:, None, None] * unit[None]
+        rho = field.density(points.reshape(-1, 3)).reshape(len(trial), -1)
+        dense = rho > _MIN_DENSITY
+        mine = np.ones(dense.shape, dtype=bool)
+        todo = dense.copy()
+        todo[0] = False
+        mine[todo] = (
+            _owner(field, points[todo], centers, radii, check, _COARSE_STEP) == a
+        )
+        # Beyond the last dense point nothing changes any more.
+        for k in range(1, len(trial)):
+            mine[k] = np.where(dense[k], mine[k], mine[k - 1])
+        row, ray = np.nonzero(mine[1:] != mine[:-1])
+        owned.append(
+            (np.full(len(ray), a), ray, trial[row], trial[row + 1], mine[row, ray])
+        )
+    # The intervals of all maxima are halved together, in fewer and larger steps.
+    a, ray, low, high, first = (np.concatenate(x) for x in zip(*owned))
+    for k in range(_HALVINGS):
+        done = 0.5 + 0.5 * k / _HALVINGS
+
+        def check(done=done):
+            report("Finding the surfaces of the atoms...", done)
+
         middle = 0.5 * (low + high)
         at = centers[a] + middle[:, None] * unit[ray]
         same = (_owner(field, at, centers, radii, check) == a) == first
         low, high = np.where(same, middle, low), np.where(same, high, middle)
-    crossings = [[] for _ in unit]
-    for k, r in zip(ray, 0.5 * (low + high)):
-        crossings[k].append(r)
-    return [sorted(c) for c in crossings]
+    crossings = [[[] for _ in unit] for _ in centers]
+    for number, k, r in zip(a, ray, 0.5 * (low + high)):
+        crossings[number][k].append(r)
+    return [[sorted(c) for c in rows] for rows in crossings]
 
 
 def _ray_nodes(crossings, order):
@@ -264,7 +274,7 @@ def _ray_nodes(crossings, order):
             ends.append(_REACH)
         for low, high in zip(ends[::2], ends[1::2]):
             cuts = [low, *(c for c in _CUTS if low < c < high), high]
-            for p, q in pairwise(cuts):
+            for p, q in zip(cuts[:-1], cuts[1:]):
                 r = p + (q - p) * (t**2 if p == 0 else t)
                 jacobian = (q - p) * (2 * t if p == 0 else 1.0)
                 nodes.append(r)
@@ -273,11 +283,10 @@ def _ray_nodes(crossings, order):
     return tuple(np.concatenate(x) for x in (nodes, weights, rays))
 
 
-def integrate(wfn, maxima=(), tolerance=_TOLERANCE, order=12, progress=None):
+def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
     """The Basins of *wfn*; *maxima* are the positions of its non-nuclear maxima.
 
-    Cells of directions are split until that changes their electrons by less than
-    *tolerance*. Each part of a ray has *order* points.
+    *rays* start at each maximum, and each part of a ray has *order* points.
     """
 
     def check():
@@ -294,46 +303,25 @@ def integrate(wfn, maxima=(), tolerance=_TOLERANCE, order=12, progress=None):
     centers = np.vstack([wfn.coords, *(np.reshape(m, (1, 3)) for m in maxima)])
     real = np.concatenate([wfn.charges > 0, np.ones(len(maxima), dtype=bool)])
     where = np.flatnonzero(real)
-    radii = _capture_radii(wfn, centers[where], _directions(_first_cells(8))[0])
+    radii = _capture_radii(wfn, centers[where], _directions(128))
     electrons, laplacian = np.zeros(len(centers)), np.zeros(len(centers))
     overlap = np.zeros((len(centers), n_orb, n_orb))
 
-    def follow(number, cells):
-        """The values at the quadrature points of *cells*; the electrons of each ray."""
-        unit, solid = _directions(cells)
-        crossings = _surfaces(field, number, centers[where], radii, unit, check)
-        r, weight, ray = _ray_nodes(crossings, order)
-        points = centers[where[number]] + r[:, None] * unit[ray]
-        density, second, phi = wfn.values(points)
-        weight = weight * solid[ray]
-        inside = np.bincount(ray, weight * density, len(unit)).reshape(-1, 4)
-        return (weight, density, second, phi), ray // 4, inside
-
-    def add(a, weight, density, second, phi):
-        electrons[a] += weight @ density
-        laplacian[a] += weight @ second
-        overlap[a] += (phi * weight[:, None]).T @ phi
-
+    unit = _directions(rays)
+    crossings = _surfaces(field, centers[where], radii, unit, report)
     for number, a in enumerate(where):
-        report(
-            f"Integrating basin {number + 1} of {len(where)}...", number / len(where)
-        )
-        cells = _first_cells(_CELLS)
-        values, cell, inside = follow(number, cells)
-        # Only cells whose rays differ can gain from being split.
-        split = 4 * np.ptp(inside, axis=1) > tolerance
-        for _ in range(_MAX_SPLITS):
-            if not split.any():
-                break
-            keep = ~split[cell]
-            add(a, *(v[keep] for v in values))
-            before = inside[split].sum(axis=1)
-            cells = _split(cells[split])
-            values, cell, inside = follow(number, cells)
-            change = np.abs(inside.sum(axis=1).reshape(-1, 4).sum(axis=1) - before)
-            split = np.repeat(change > tolerance, 4)
-            split &= 4 * np.ptp(inside, axis=1) > tolerance / 4
-        add(a, *values)
+        text = f"Integrating basin {number + 1} of {len(where)}..."
+        report(text, number / len(where))
+        r, weight, ray = _ray_nodes(crossings[number], order)
+        points = centers[a] + r[:, None] * unit[ray]
+        weight = weight * 4 * np.pi / rays
+        for k in range(0, len(points), 5000):
+            report(text, (number + k / len(points)) / len(where))
+            part = slice(k, k + 5000)
+            density, second, phi = wfn.values(points[part])
+            electrons[a] += weight[part] @ density
+            laplacian[a] += weight[part] @ second
+            overlap[a] += (phi * weight[part, None]).T @ phi
     nuclear = np.zeros(len(centers))
     nuclear[:n_nuclei] = wfn.charges
     cores = wfn.core_coefficients * (np.pi / wfn.core_exponents) ** 1.5
