@@ -45,7 +45,7 @@ draws them with the bond paths in the 3D view of the main window.
 3. Check what you want and press **Calculate**. The critical points of small molecules take less
    than a second, of 60 atoms about 12 s. A longer calculation shows its progress and can be
    cancelled; what was shown before stays.
-4. Select a row of the table to mark that critical point. **Export CSV...** saves the table that
+4. Select a row of the table to mark that critical point; **Unselect** removes the mark. **Export CSV...** saves the table that
    is shown.
 5. The charges and shared electrons of the atoms are off at first, because they take longer. They
    can be added later. What is calculated already is grayed out until a file is opened again.

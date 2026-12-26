@@ -404,6 +404,16 @@ class AimDialog(QDialog):
         self.map_button.setEnabled(False)
         self.map_button.clicked.connect(self.open_map)
         bottom.addWidget(self.map_button)
+        self.unselect_button = QPushButton("Unselect")
+        self.unselect_button.setToolTip(
+            "Remove the mark of the selected critical point"
+        )
+        self.unselect_button.setEnabled(False)
+        self.unselect_button.clicked.connect(self.unselect)
+        self.table.itemSelectionChanged.connect(
+            lambda: self.unselect_button.setEnabled(bool(self.table.selectedItems()))
+        )
+        bottom.addWidget(self.unselect_button)
         self.export_button = QPushButton("Export CSV...")
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self.export_csv)
@@ -1022,6 +1032,10 @@ class AimDialog(QDialog):
         """The critical point of the selected row, or None."""
         rows = self.table.selectionModel().selectedRows()
         return self.topology.points[rows[0].row()] if self.topology and rows else None
+
+    def unselect(self):
+        self.table.setCurrentItem(None)
+        self.table.clearSelection()
 
     def draw_selected(self):
         """Mark the critical point of the selected row."""

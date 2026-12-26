@@ -783,3 +783,21 @@ def test_atom_labels(context, qapp):
     assert set(actors) == {"atoms"}
     open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))  # kept
     assert "aim_names-labels" in actors
+
+
+def test_unselect(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    actors, button = context.plotter.actors, window.unselect_button
+    assert not button.isEnabled()
+    window.table.selectRow(1)
+    assert "aim_selected" in actors and button.isEnabled()
+    button.click()
+    assert "aim_selected" not in actors and not button.isEnabled()
+    assert window.selected_point() is None and window.table.currentRow() == -1
+    window.draw()
+    assert "aim_selected" not in actors and "aim_BCP" in actors
+
+    window.table.selectRow(0)  # the same row can be selected again
+    assert "aim_selected" in actors and button.isEnabled()
+    window.load_file(os.path.join(FOLDER, "cubane.wfn"))
+    assert not button.isEnabled() and "aim_selected" not in actors
