@@ -67,8 +67,9 @@ were no results yet, the file is opened from its path or from the folder of the 
 
 ## Installation
 
-Copy the `aim_analyzer` folder into the MoleditPy plugin directory (`.moleditpy/plugins` in your
-home directory) and restart MoleditPy.
+Install it through the MoleditPy Plugin Installer, or download it from the
+[MoleditPy Plugin Explorer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=AIM+Analyzer)
+and unpack the zip into your plugins folder.
 
 ## Requirements
 
