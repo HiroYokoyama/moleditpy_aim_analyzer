@@ -96,13 +96,18 @@ class Topology:
         return self.euler == 1
 
 
-def _newton(wfn, points, steps=80):
-    """Stationary points reached from *points* by damped Newton steps."""
+def _newton(wfn, points, advance, steps=80):
+    """Stationary points reached from *points* by damped Newton steps.
+
+    *advance* is told the fraction of the points that is finished.
+    """
     x = np.array(points, dtype=float)
+    total = max(len(x), 1)
     low = wfn.coords.min(axis=0) - 6.0
     high = wfn.coords.max(axis=0) + 6.0
     found = []
     for _ in range(steps):
+        advance(1 - len(x) / total)
         if not len(x):
             break
         rho, grad, hess, _ = wfn.derivatives(x)
@@ -180,7 +185,7 @@ def _classify(wfn, positions):
     return points
 
 
-def _trace(wfn, starts, attractors, step=0.04, limit=1500):
+def _trace(wfn, starts, attractors, advance, step=0.04, limit=1500):
     """Follow the density uphill from *starts*; (path, attractor index or None) each."""
     x = np.array(starts, dtype=float)
     paths = [[p.copy()] for p in x]
@@ -192,6 +197,7 @@ def _trace(wfn, starts, attractors, step=0.04, limit=1500):
         return grad / np.maximum(np.linalg.norm(grad, axis=1), 1e-30)[:, None]
 
     for _ in range(limit):
+        advance(1 - len(active) / len(x))
         if not len(active):
             break
         at = x[active]
@@ -212,14 +218,14 @@ def _trace(wfn, starts, attractors, step=0.04, limit=1500):
     return [(np.array(p), e) for p, e in zip(paths, ends)]
 
 
-def _bond_paths(wfn, points):
+def _bond_paths(wfn, points, advance):
     bonds = [p for p in points if p.kind == "BCP"]
     if not bonds:
         return
     maxima = [p.position for p in points if p.kind == "NCP"]
     attractors = np.vstack([wfn.coords] + [m[None] for m in maxima])
     starts = [b.position + s * 0.02 * b.axis for b in bonds for s in (-1, 1)]
-    traced = _trace(wfn, starts, attractors)
+    traced = _trace(wfn, starts, attractors, advance)
     for bond, first, second in zip(bonds, traced[::2], traced[1::2]):
         halves = [
             (np.vstack([bond.position, path]), end) for path, end in (first, second)
@@ -232,31 +238,38 @@ def _bond_paths(wfn, points):
 
 
 def analyze(wfn, progress=None):
-    """Find the critical points and bond paths of *wfn*."""
+    """Find the critical points and bond paths of *wfn*.
 
-    def report(text):
-        if progress is not None:
-            progress(text)
+    *progress* gets the name of the stage and the finished fraction of that stage.
+    """
+
+    def stage(text):
+        def advance(fraction):
+            if progress is not None:
+                progress(text, fraction)
+
+        advance(0.0)
+        return advance
 
     real = wfn.charges > 0  # ghost atoms are no maxima
     n_nuclei = int(real.sum())
-    report("Searching between the atoms...")
-    positions = _merge(wfn, [], _newton(wfn, _atom_seeds(wfn.coords)))
+    advance = stage("Searching between the atoms...")
+    positions = _merge(wfn, [], _newton(wfn, _atom_seeds(wfn.coords), advance))
     points = _classify(wfn, positions)
     rings = [p.position for p in points if p.kind == "RCP"]
     if len(rings) > 1:
-        report("Searching between the rings...")
+        advance = stage("Searching between the rings...")
         seeds = [(a + b) / 2 for a, b in combinations(rings, 2)] + [
             np.mean(rings, axis=0)
         ]
-        positions = _merge(wfn, positions, _newton(wfn, seeds))
+        positions = _merge(wfn, positions, _newton(wfn, seeds, advance))
         points = _classify(wfn, positions)
     if not Topology(points, n_nuclei).complete:
-        report("Searching on a grid...")
-        positions = _merge(wfn, positions, _newton(wfn, _grid_seeds(wfn.coords)))
+        advance = stage("Searching on a grid...")
+        found = _newton(wfn, _grid_seeds(wfn.coords), advance)
+        positions = _merge(wfn, positions, found)
         points = _classify(wfn, positions)
-    report("Following the bond paths...")
-    _bond_paths(wfn, points)
+    _bond_paths(wfn, points, stage("Following the bond paths..."))
     order = list(KIND_NAMES)
     points.sort(key=lambda p: (order.index(p.kind), p.atoms or (10**9,), -p.rho))
     numbers = dict.fromkeys(KIND_NAMES, 0)

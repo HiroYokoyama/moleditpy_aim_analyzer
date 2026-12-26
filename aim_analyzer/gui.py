@@ -6,7 +6,7 @@ import logging
 import os
 
 import numpy as np
-from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, qGray
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QMessageBox,
+    QProgressDialog,
     QPushButton,
     QSpinBox,
     QTableWidget,
@@ -42,13 +43,18 @@ _ACTORS = [
     "aim_labels-points",
 ]
 _POLL_MS = 250
+_PROGRESS_AFTER_MS = 400  # shorter searches show no progress window
 _DASH = 0.12  # angstrom
 
 
-class AnalysisWorker(QThread):
-    """Runs the search off the UI thread."""
+class SearchCancelled(Exception):
+    """Raised inside the search to end it."""
 
-    progress = Signal(str)
+
+class AnalysisWorker(QThread):
+    """Runs the search off the UI thread; requestInterruption cancels it."""
+
+    progress = Signal(str, int)  # stage, percent of that stage
     succeeded = Signal(object)
     failed = Signal(str)
 
@@ -58,12 +64,25 @@ class AnalysisWorker(QThread):
 
     def run(self):
         try:
-            result = analyze(self._wfn, self.progress.emit)
+            self._wfn.before_chunk = self._check
+            result = analyze(self._wfn, self._report)
+            self._check()
+        except SearchCancelled:
+            return
         except Exception as exc:  # noqa: BLE001 - a thread must not die silently
             _LOG.exception("AIM Analyzer: the critical point search failed")
             self.failed.emit(str(exc))
             return
+        finally:
+            self._wfn.before_chunk = None
         self.succeeded.emit(result)
+
+    def _check(self):
+        if self.isInterruptionRequested():
+            raise SearchCancelled
+
+    def _report(self, stage, fraction):
+        self.progress.emit(stage, int(100 * fraction))
 
 
 def build_molecule(wfn):
@@ -273,6 +292,7 @@ class AimDialog(QDialog):
         self.topology = None
         self.path = ""
         self._worker = None
+        self._progress = None
         self.settings = settings.load_settings()
         self.settings_dialog = None
         self._molecule = None
@@ -490,18 +510,46 @@ class AimDialog(QDialog):
         self.open_button.setEnabled(False)
         self.calculate_button.setEnabled(False)
         self._worker = AnalysisWorker(self.wfn, self)
-        self._worker.progress.connect(self.status.setText)
+        self._progress = QProgressDialog("", "Cancel", 0, 100, self)
+        self._progress.setWindowTitle("AIM Analyzer")
+        self._progress.setWindowModality(Qt.WindowModality.WindowModal)
+        self._progress.setAutoClose(False)
+        self._progress.setAutoReset(False)
+        self._progress.setMinimumWidth(360)
+        self._progress.setMinimumDuration(_PROGRESS_AFTER_MS)
+        self._progress.canceled.connect(self.cancel)
+        self._worker.progress.connect(self.show_progress)
         self._worker.succeeded.connect(self.take_result)
         self._worker.failed.connect(self.show_failure)
         self._worker.finished.connect(self._search_ended)
         self._worker.start()
 
+    def show_progress(self, stage, percent):
+        if self._progress is not None:
+            self._progress.setLabelText(stage)
+            self._progress.setValue(percent)
+
+    def cancel(self):
+        """End the search; what was shown before it stays."""
+        if self._worker is not None:
+            self._worker.requestInterruption()
+            self.context.show_status_message("AIM Analyzer: the search was cancelled.")
+
+    def _close_progress(self):
+        if self._progress is not None:
+            self._progress.canceled.disconnect(self.cancel)
+            self._progress.close()
+            self._progress.deleteLater()
+            self._progress = None
+
     def _search_ended(self):
+        self._close_progress()
         self._worker = None
         self.open_button.setEnabled(True)
         self.calculate_button.setEnabled(self.wfn is not None)
 
     def show_failure(self, message):
+        self._close_progress()
         self.status.setText("The search failed.")
         QMessageBox.critical(self, "AIM Analyzer", f"The search failed:\n{message}")
 
@@ -509,6 +557,8 @@ class AimDialog(QDialog):
 
     def take_result(self, topology):
         """Show the result of a search, unless its molecule has gone meanwhile."""
+        if self._worker is None or self._worker.isInterruptionRequested():
+            return
         if self.wfn is None or self.context.current_molecule is not self._molecule:
             return
         self.show_result(topology)
@@ -739,7 +789,9 @@ class AimDialog(QDialog):
                 self._worker.failed,
             ):
                 signal.disconnect()
+            self._worker.requestInterruption()
             self._worker.wait()
+        self._close_progress()
         try:
             self.apply_molecule_mode("normal")
             self.clear_overlay()

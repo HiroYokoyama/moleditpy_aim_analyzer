@@ -12,6 +12,7 @@ them with the bond paths in the 3D view of the main window.
 2. Choose **Extensions ▸ AIM Analyzer...** and open the file with **Open WFN File...**
    It does not become the current file of MoleditPy.
 3. Press **Calculate**. Small molecules take less than a second, 60 atoms about 12 s.
+   A longer search shows its progress and can be cancelled; what was shown before stays.
 4. Select a row of the table to mark that critical point. **Export CSV...** saves the table
    with the positions.
 

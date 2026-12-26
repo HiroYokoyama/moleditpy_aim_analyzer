@@ -259,6 +259,47 @@ def test_another_molecule_during_the_search(context, qapp):
     assert not window.calculate_button.isEnabled()
 
 
+def test_progress_and_cancel(context, qapp):
+    window = open_and_wait(context, qapp, "water_dimer.wfn")
+    status, modified = window.status.text(), context.modified
+    window.calculate_button.click()
+    worker, progress = window._worker, window._progress
+    stages = []
+    worker.progress.connect(lambda *args: stages.append(args))
+    progress.forceShow()
+    assert progress.isVisible() and not window.calculate_button.isEnabled()
+    progress.canceled.emit()  # what the Cancel button does
+    assert worker.wait(5000)
+    qapp.processEvents()
+    assert window._worker is None and window._progress is None
+    assert window.calculate_button.isEnabled() and window.open_button.isEnabled()
+    # The earlier results are still there and nothing was taken over.
+    assert window.table.rowCount() == 5 and window.status.text() == status
+    assert context.modified == modified and "cancelled" in context.messages[-1]
+    assert window.wfn.before_chunk is None
+
+    window.calculate_button.click()  # and it can be started again
+    window._worker.progress.connect(lambda *args: stages.append(args))
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    assert window._progress is None and context.modified == modified + 1
+    assert all(text and 0 <= percent <= 100 for text, percent in stages)
+    assert any("bond paths" in text for text, _ in stages)
+
+
+def test_cancel_before_the_first_result(context, qapp):
+    open_file(context, os.path.join(FOLDER, "cubane.wfn"))
+    window = context.windows[plugin.WINDOW_ID]
+    status = window.status.text()
+    window.calculate_button.click()
+    worker = window._worker
+    window._progress.canceled.emit()
+    assert worker.wait(5000)
+    qapp.processEvents()
+    assert window.topology is None and window.table.rowCount() == 0
+    assert window.status.text() == status and list(context.save()) == ["wfn"]
+
+
 def test_opening_does_not_calculate(context, qapp):
     context.menus["Extensions/AIM Analyzer..."]()
     window = context.windows[plugin.WINDOW_ID]
