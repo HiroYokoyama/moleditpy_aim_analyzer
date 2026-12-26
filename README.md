@@ -16,7 +16,7 @@ draws them with the bond paths in the 3D view of the main window.
 ## Features
 
 - Bond, ring and cage critical points with a check of the Poincaré–Hopf relation
-- Table of ρ, ∇²ρ, ellipticity, G, V, H, |V|/G and the bond path length, with CSV export
+- Table of ρ, ∇²ρ, ellipticity, G, V, H, \|V\|/G and the bond path length, with CSV export
 - Bond paths, dashed where ρ is small, such as hydrogen bonds
 - Labels, colors, sizes and opacity set in **Drawing Settings...**
 - Results kept in the MoleditPy project file
