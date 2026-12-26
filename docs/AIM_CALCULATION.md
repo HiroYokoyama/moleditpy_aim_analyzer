@@ -94,8 +94,8 @@ the gradient, because far from the molecule the gradient is small everywhere. Po
 ρ below 10⁻⁶ are dropped and points closer than 0.01 bohr are merged.
 
 **Nuclei** are taken as maxima without a search: Gaussians have no cusp, so the computed
-maximum lies slightly off the nucleus. A critical point within 0.1 bohr of a nucleus is that
-nucleus. Other maxima are kept as non-nuclear attractors (NNA). Ghost atoms do not count.
+maximum lies slightly off the nucleus. A critical point within 0.1 bohr of a nucleus, or of
+the maximum that belongs to it, is that nucleus. Other maxima are kept as non-nuclear attractors (NNA). Ghost atoms do not count.
 
 ### Completeness
 
@@ -112,7 +112,9 @@ necessary, not sufficient: a missing bond *and* ring point cancel.
 
 From each BCP the path follows the gradient uphill along both directions of the positive
 eigenvalue (`_trace`: fourth-order Runge–Kutta in arc length, 0.04 bohr per step) until it
-comes within 0.08 bohr of a nucleus or NNA. These two ends are the atoms in the table. A BCP
+comes within 0.08 bohr of a nucleus, the density maximum that belongs to it, or an NNA. In
+small basis sets the maximum of a hydrogen atom is 0.1 to 0.2 bohr away from the nucleus,
+because Gaussian functions have no cusp; the path is then completed to the nucleus. These two ends are the atoms in the table. A BCP
 whose path does not reach two ends is listed without atoms.
 
 ## 5. Listed quantities

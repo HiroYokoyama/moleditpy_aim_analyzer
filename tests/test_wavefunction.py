@@ -168,3 +168,21 @@ def test_damaged_files_are_refused():
     ):
         with pytest.raises(WfnError):
             parse_wfn(broken)
+
+
+def test_exponents_without_a_letter():
+    from qtaim_analyzer.wavefunction import _REAL, _number
+
+    text = " 0.12345678-100-0.50000000D-03 0.1234-100.5678 0.25+102"
+    values = [_number(v) for v in _REAL.findall(text)]
+    assert values == [0.12345678e-100, -0.5e-3, 0.1234, -100.5678, 0.25e102]
+
+
+def test_wfx_values_must_be_finite():
+    from qtaim_analyzer.wavefunction import parse_wfx
+
+    text = text_of("gaussian_ch3.wfx")
+    head, tail = text.split("<Primitive Exponents>", 1)
+    first = tail.split()[0]
+    with pytest.raises(WfnError, match="no numbers"):
+        parse_wfx(head + "<Primitive Exponents>" + tail.replace(first, "NaN", 1))

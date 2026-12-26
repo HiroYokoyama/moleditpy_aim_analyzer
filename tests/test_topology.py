@@ -149,3 +149,26 @@ def test_ghost_atoms_change_nothing():
             p.atoms for p in plain.points
         )
         assert project.unpack(project.pack(wfn, found))[1].complete
+
+
+def test_paths_end_at_nuclei_without_a_cusp():
+    """In a small basis set the maximum of hydrogen is 0.1 bohr off its nucleus."""
+    wfn = load("h2o_def2svp")
+    bonds = analyze(wfn).of_kind("BCP")
+    assert [p.atoms for p in bonds] == [(0, 1), (0, 2)]
+    for bond in bonds:
+        straight = np.linalg.norm(np.subtract(*wfn.coords[list(bond.atoms)]))
+        assert straight - 1e-6 <= bond.path_length < straight + 0.01
+        ends = [path[-1] for path in bond.paths]
+        assert np.allclose(ends, wfn.coords[list(bond.atoms)])
+
+
+@pytest.mark.parametrize("atoms", [[-9, 0], [0, 3], [10**30, 0]])
+def test_saved_atoms_must_exist(atoms):
+    from qtaim_analyzer import project
+
+    wfn = load("h2o_631gd")
+    data = project.pack(wfn, analyze(wfn))
+    data["points"][0]["atoms"] = atoms
+    with pytest.raises(ValueError):
+        project.unpack(data)

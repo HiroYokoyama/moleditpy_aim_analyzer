@@ -95,7 +95,7 @@ its normal with **Offset**. **Draw Map** calculates ρ and ∇²ρ together, so 
 needs no new calculation. This works before **Calculate** too, but then without critical points
 and bond paths.
 
-- The contours are at 1, 2, 4 and 8 times powers of ten (atomic units). For ∇²ρ, red with solid
+- The contours are at 2, 4 and 8 times powers of ten (atomic units). For ∇²ρ, red with solid
   lines is positive and blue with dashed lines is negative, where the density is concentrated.
 - Atoms, critical points and bond paths are marked if they lie within the given distance of the
   plane; the others are left out.
