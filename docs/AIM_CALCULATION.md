@@ -11,7 +11,7 @@ All quantities are in atomic units; lengths become angstrom only for display and
 
 ```
 .wfn file → Wavefunction → critical points → bond paths → table, CSV, 3D view
-            wavefunction.py   topology.py                  report.py, gui.py
+            wavefunction.py   topology.py                  report.py, gui.py, project.py
 ```
 
 In the quantum theory of atoms in molecules (QTAIM) [1] the structure of a molecule is read
@@ -140,6 +140,14 @@ The host clears its 3D view on every redraw and does not notify plugins. While t
 open with a file, a timer looks every 0.25 s whether the actors of the molecule were
 replaced, and draws the overlay again if so. It starts when a file is loaded and stops when
 the window closes. If the host shows another molecule, the results are cleared.
+
+### Results in the project file
+
+`project.py` turns the critical points, bond paths and atom positions into plain numbers for
+the project file and back. The wavefunction itself is not saved, so **Calculate** reads the
+`.wfn` file again. The saved results are shown only if their atoms match the molecule of the
+project within 0.01 Å; damaged ones are ignored and the file is opened instead. Raise
+`FORMAT` when the layout changes.
 
 ## 8. Limits
 

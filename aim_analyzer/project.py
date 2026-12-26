@@ -1,0 +1,97 @@
+"""Results as plain data for the project file, and back. No Qt here."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .topology import CriticalPoint, Topology
+
+FORMAT = 1
+_KINDS = ("BCP", "RCP", "CCP", "NCP")
+
+
+@dataclass
+class SavedMolecule:
+    """What the window needs of a Wavefunction to show saved results."""
+
+    symbols: list
+    coords: np.ndarray  # bohr
+    electrons: float
+    cores: list = field(default_factory=list)
+
+    def missing_cores(self):
+        return self.cores
+
+
+def pack(wfn, topology):
+    """The results in types that JSON knows."""
+    return {
+        "format": FORMAT,
+        "symbols": list(wfn.symbols),
+        "coords": np.round(wfn.coords, 8).tolist(),
+        "electrons": float(wfn.electrons),
+        "missing_cores": [int(k) for k in wfn.missing_cores()],
+        "points": [
+            {
+                "kind": p.kind,
+                "name": p.name,
+                "position": np.asarray(p.position).tolist(),
+                "rho": float(p.rho),
+                "laplacian": float(p.laplacian),
+                "eigenvalues": np.asarray(p.eigenvalues).tolist(),
+                "kinetic": float(p.kinetic),
+                "atoms": [int(a) for a in p.atoms],
+                "paths": [np.round(path, 5).tolist() for path in p.paths],
+            }
+            for p in topology.points
+        ],
+    }
+
+
+def _numbers(value, *shape):
+    """*value* as an array of finite numbers; None in *shape* allows any length."""
+    array = np.array(value, dtype=float)
+    fits = array.ndim == len(shape) and all(
+        want is None or have == want for have, want in zip(array.shape, shape)
+    )
+    if not fits or not np.isfinite(array).all():
+        raise ValueError("unexpected numbers")
+    return array
+
+
+def unpack(data):
+    """(SavedMolecule, Topology) from the result of pack; ValueError if damaged."""
+    try:
+        if data["format"] != FORMAT:
+            raise ValueError(f"unknown format {data['format']!r}")
+        symbols = [str(s) for s in data["symbols"]]
+        coords = _numbers(data["coords"], len(symbols), 3)
+        cores = [int(k) for k in data["missing_cores"]]
+        if not symbols or any(not 0 <= k < len(symbols) for k in cores):
+            raise ValueError("unexpected atoms")
+        points = []
+        for item in data["points"]:
+            if item["kind"] not in _KINDS:
+                raise ValueError(f"unknown kind {item['kind']!r}")
+            points.append(
+                CriticalPoint(
+                    kind=item["kind"],
+                    name=str(item["name"]),
+                    position=_numbers(item["position"], 3),
+                    rho=float(_numbers(item["rho"])),
+                    laplacian=float(_numbers(item["laplacian"])),
+                    eigenvalues=_numbers(item["eigenvalues"], 3),
+                    kinetic=float(_numbers(item["kinetic"])),
+                    atoms=tuple(int(a) for a in item["atoms"]),
+                    paths=[_numbers(path, None, 3) for path in item["paths"]],
+                )
+            )
+        electrons = float(_numbers(data["electrons"]))
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f"damaged results: {exc}") from exc
+    return (
+        SavedMolecule(symbols, coords, electrons, cores),
+        Topology(points, len(symbols)),
+    )

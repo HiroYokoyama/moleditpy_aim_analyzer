@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import report, settings
+from . import project, report, settings
 from .topology import analyze
 from .wavefunction import BOHR_TO_ANGSTROM, WfnError, read_wfn
 
@@ -285,7 +285,12 @@ class AimDialog(QDialog):
         self.open_button = QPushButton("Open WFN File...")
         self.open_button.clicked.connect(self.choose_file)
         self.file_label = QLabel("No file loaded. All values are in atomic units.")
+        self.calculate_button = QPushButton("Calculate")
+        self.calculate_button.setToolTip("Search the critical points of this file")
+        self.calculate_button.setEnabled(False)
+        self.calculate_button.clicked.connect(self.calculate)
         top.addWidget(self.open_button)
+        top.addWidget(self.calculate_button)
         top.addWidget(self.file_label, 1)
         layout.addLayout(top)
 
@@ -362,46 +367,72 @@ class AimDialog(QDialog):
         if path:
             self.load_file(path)
 
-    def path_for_project(self):
-        """The file to note in a project, if its molecule is the one shown."""
-        if self.path is None or not self.isVisible():
-            return None
+    def state_for_project(self):
+        """The file and the results, if their molecule is the one shown."""
+        if not self.path or not self.isVisible():
+            return {}
         if self.context.current_molecule is not self._molecule:
-            return None
-        return os.path.abspath(self.path)
+            return {}
+        state = {"wfn": os.path.abspath(self.path)}
+        if self.topology is not None:
+            state["results"] = project.pack(self.wfn, self.topology)
+        return state
 
-    def restore_file(self, path):
-        """Load the file noted in a project, unless it is another molecule by now."""
-        self.load_file(path, expected=self.context.current_molecule)
+    def restore(self, path, results):
+        """Show what a project holds: its results, or the file if there are none."""
+        expected = self.context.current_molecule
+        if results is not None:
+            try:
+                molecule, topology = project.unpack(results)
+            except ValueError as exc:
+                _LOG.warning("AIM Analyzer: the saved results are unusable: %s", exc)
+            else:
+                if self.take(molecule, path, expected):
+                    self.show_result(topology)
+                return
+        self.load_file(path, expected)
+
+    def read(self, path):
+        """The Wavefunction in *path*, or None after telling the user why not."""
+        try:
+            return read_wfn(path)
+        except (OSError, WfnError, ValueError) as exc:
+            _LOG.warning("AIM Analyzer: reading %s failed: %s", path, exc)
+            QMessageBox.critical(
+                self, "AIM Analyzer", f"Could not read the file:\n{exc}"
+            )
+            return None
 
     def load_file(self, path, expected=None):
-        """Read *path*, show its molecule and start the search.
+        """Read *path* and show its molecule. Calculate starts the search.
 
         With *expected*, a file that does not hold that molecule is not shown.
         """
         if self._worker is not None:
             self.status.setText("A search is still running.")
             return
-        try:
-            wfn = read_wfn(path)
-        except (OSError, WfnError, ValueError) as exc:
-            _LOG.warning("AIM Analyzer: reading %s failed: %s", path, exc)
-            QMessageBox.critical(
-                self, "AIM Analyzer", f"Could not read the file:\n{exc}"
-            )
+        wfn = self.read(path)
+        if wfn is None or not self.take(wfn, path, expected):
             return
+        self.status.setText("Press Calculate to search the critical points.")
+        if expected is None:
+            self.context.mark_project_modified()
+
+    def take(self, wfn, path, expected):
+        """Make *wfn* the current one and show its molecule, if it is *expected*."""
+        name = os.path.basename(path)
         if expected is not None and not same_geometry(build_molecule(wfn), expected):
             self.status.setText(
-                f"{os.path.basename(path)} no longer holds the molecule of this "
-                "project and was not opened."
+                f"{name} does not hold the molecule of this project and was not opened."
             )
-            return
+            return False
         self.clear_overlay()
         self.wfn, self.path, self.topology = wfn, path, None
         self.table.setRowCount(0)
         self.export_button.setEnabled(False)
+        self.calculate_button.setEnabled(True)
         self.file_label.setText(
-            f"{os.path.basename(path)}: {len(wfn.symbols)} atoms, "
+            f"{name}: {len(wfn.symbols)} atoms, "
             f"{wfn.electrons:g} electrons. All values are in atomic units."
         )
         try:
@@ -411,9 +442,7 @@ class AimDialog(QDialog):
             QMessageBox.warning(
                 self, "AIM Analyzer", f"The molecule could not be shown:\n{exc}"
             )
-        if expected is None:
-            self.context.mark_project_modified()
-        self.start()
+        return True
 
     def show_molecule(self):
         self._molecule = build_molecule(self.wfn)
@@ -423,6 +452,7 @@ class AimDialog(QDialog):
         self.timer.start()
         self.context.enter_3d_viewer_mode()
         self.context.reset_3d_camera()
+        self.draw()
 
     def note_molecule_actors(self):
         """Remember what the host drew for the molecule, with its own opacity."""
@@ -441,11 +471,27 @@ class AimDialog(QDialog):
                 opacity *= self.settings["molecule_opacity"]
             actor.GetProperty().SetOpacity(opacity)
 
-    def start(self):
+    def calculate(self):
+        """Search the critical points off the UI thread."""
+        if self._worker is not None or self.wfn is None:
+            return
+        if isinstance(self.wfn, project.SavedMolecule):
+            # Results from a project: the search needs the wavefunction itself.
+            wfn = self.read(self.path)
+            if wfn is None:
+                return
+            if not same_geometry(build_molecule(wfn), self._molecule):
+                self.status.setText(
+                    f"{os.path.basename(self.path)} holds another molecule by now. "
+                    "Open it with Open WFN File... to analyze it."
+                )
+                return
+            self.wfn = wfn
         self.open_button.setEnabled(False)
+        self.calculate_button.setEnabled(False)
         self._worker = AnalysisWorker(self.wfn, self)
         self._worker.progress.connect(self.status.setText)
-        self._worker.succeeded.connect(self.show_result)
+        self._worker.succeeded.connect(self.take_result)
         self._worker.failed.connect(self.show_failure)
         self._worker.finished.connect(self._search_ended)
         self._worker.start()
@@ -453,12 +499,20 @@ class AimDialog(QDialog):
     def _search_ended(self):
         self._worker = None
         self.open_button.setEnabled(True)
+        self.calculate_button.setEnabled(self.wfn is not None)
 
     def show_failure(self, message):
         self.status.setText("The search failed.")
         QMessageBox.critical(self, "AIM Analyzer", f"The search failed:\n{message}")
 
     # -- results ----------------------------------------------------------
+
+    def take_result(self, topology):
+        """Show the result of a search, unless its molecule has gone meanwhile."""
+        if self.wfn is None or self.context.current_molecule is not self._molecule:
+            return
+        self.show_result(topology)
+        self.context.mark_project_modified()
 
     def show_result(self, topology):
         self.topology = topology
@@ -529,7 +583,7 @@ class AimDialog(QDialog):
 
     def draw(self, *_args):
         """Draw the checked layers, replacing what was drawn before."""
-        if self.topology is None or self.context.plotter is None:
+        if self.wfn is None or self.context.plotter is None:
             return
         import pyvista as pv
 
@@ -538,6 +592,9 @@ class AimDialog(QDialog):
         self.refresh_molecule()
         if options["molecule"] == "aim":
             self.draw_model()
+        if self.topology is None:  # not calculated yet
+            self.context.plotter.render()
+            return
         sphere = pv.Sphere(
             radius=options["point_radius"], theta_resolution=20, phi_resolution=20
         )
@@ -610,7 +667,8 @@ class AimDialog(QDialog):
             # Another molecule is shown now: this one's points do not belong to it.
             self.timer.stop()
             self._molecule_actors = {}
-            self.topology = None
+            self.wfn, self.topology, self._molecule = None, None, None
+            self.calculate_button.setEnabled(False)
             self.clear_overlay()
             self.table.setRowCount(0)
             self.export_button.setEnabled(False)
