@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QProgressDialog,
@@ -153,12 +154,31 @@ class DrawingSettingsDialog(QDialog):
 
     changed = Signal(dict)
 
-    def __init__(self, values, parent=None):
+    def __init__(self, values, presets, parent=None):
         super().__init__(parent)
         self.setWindowTitle("QTAIM Drawing Settings")
         self.values = dict(values)
+        self.presets = presets  # {name: values}, changed in place
+        self._preset = ""  # the last one chosen or saved
         self.colors, self.spins, self.checks = {}, {}, {}
         layout = QVBoxLayout(self)
+        row = QHBoxLayout()
+        layout.addLayout(row)
+        row.addWidget(QLabel("Preset:"))
+        self.preset_choice = QComboBox()
+        self.preset_choice.setPlaceholderText("Changed")
+        self.preset_choice.setToolTip("Saved values of this window")
+        self.preset_choice.activated.connect(
+            lambda _: self.apply_preset(self.preset_choice.currentText())
+        )
+        row.addWidget(self.preset_choice, 1)
+        self.save_button = QPushButton("Save As...")
+        self.save_button.clicked.connect(self.save_preset)
+        self.delete_button = QPushButton("Delete")
+        self.delete_button.clicked.connect(self.delete_preset)
+        for button in (self.save_button, self.delete_button):
+            button.setAutoDefault(False)
+            row.addWidget(button)
         columns = QHBoxLayout()
         layout.addLayout(columns)
         left, right = QVBoxLayout(), QVBoxLayout()
@@ -274,9 +294,11 @@ class DrawingSettingsDialog(QDialog):
         )
         for widget in widgets:
             widget.blockSignals(False)
+        self.show_preset()
 
     def set_value(self, key, value):
         self.values[key] = value
+        self.show_preset()
         self.changed.emit({key: value})
 
     def pick_color(self, key):
@@ -287,14 +309,63 @@ class DrawingSettingsDialog(QDialog):
 
     def reset(self):
         """Back to the defaults, except for what the main window chooses."""
-        new = {
-            key: value
-            for key, value in settings.DEFAULTS.items()
-            if not key.startswith(("show_", "map_")) and key != "molecule"
+        self.apply_preset(settings.DEFAULT_PRESET)
+
+    # -- presets ----------------------------------------------------------
+
+    def _all_presets(self):
+        names = sorted(self.presets, key=str.lower)
+        return {
+            settings.DEFAULT_PRESET: settings.preset_values({}),
+            **{name: self.presets[name] for name in names},
         }
+
+    def show_preset(self):
+        """List the presets and select the one with the current values, if any."""
+        presets, now = self._all_presets(), settings.preset_values(self.values)
+        same = [name for name, values in presets.items() if values == now]
+        name = self._preset if self._preset in same else (same or [""])[0]
+        self.preset_choice.clear()
+        self.preset_choice.addItems(list(presets))
+        self.preset_choice.setCurrentIndex(list(presets).index(name) if name else -1)
+        self.delete_button.setEnabled(name in self.presets)
+
+    def apply_preset(self, name):
+        new = self._all_presets()[name]
+        self._preset = name
         self.values.update(new)
         self.refresh()
-        self.changed.emit(new)
+        self.changed.emit(dict(new))
+
+    def save_preset(self):
+        """Keep the current values under a name the user gives."""
+        last = self._preset if self._preset in self.presets else ""
+        text, accepted = QInputDialog.getText(self, "Save Preset", "Name:", text=last)
+        if not accepted:
+            return
+        name = settings.preset_name(text)
+        if not name:
+            QMessageBox.warning(
+                self, "Save Preset",
+                f'Give a name other than "{settings.DEFAULT_PRESET}".',
+            )  # fmt: skip
+            return
+        if name in self.presets and not self._sure(f'Replace the preset "{name}"?'):
+            return
+        self.presets[name] = settings.preset_values(self.values)
+        self._preset = name
+        self.show_preset()
+
+    def delete_preset(self):
+        """Forget the selected preset; the current values stay."""
+        name = self.preset_choice.currentText()
+        if name in self.presets and self._sure(f'Delete the preset "{name}"?'):
+            del self.presets[name]
+            self.show_preset()
+
+    def _sure(self, question):
+        yes = QMessageBox.StandardButton.Yes
+        return QMessageBox.question(self, "Presets", question) == yes
 
 
 def path_mesh(paths, radius, dashed):
@@ -340,7 +411,8 @@ class AimDialog(QDialog):
         self._worker = None
         self._progress = None
         self.settings = settings.load_settings()
-        self._saved_settings = self.settings
+        self.presets = settings.load_presets()
+        self._saved_settings = (self.settings, dict(self.presets))
         self.settings_dialog = None
         self.map_window = None
         self._deliver = None  # takes the result of the running calculation
@@ -916,7 +988,9 @@ class AimDialog(QDialog):
 
     def open_settings(self):
         if self.settings_dialog is None:
-            self.settings_dialog = DrawingSettingsDialog(self.settings, self)
+            self.settings_dialog = DrawingSettingsDialog(
+                self.settings, self.presets, self
+            )
             self.settings_dialog.changed.connect(self.change_settings)
             self.settings_dialog.finished.connect(self.save_settings)
         self.settings_dialog.show()
@@ -934,9 +1008,10 @@ class AimDialog(QDialog):
 
     def save_settings(self, *_args):
         """Write changed settings; called when a window closes, not on each change."""
-        if self.settings != self._saved_settings:
-            self._saved_settings = self.settings
-            settings.save_settings(self.settings)
+        now = (self.settings, dict(self.presets))
+        if now != self._saved_settings:
+            self._saved_settings = now
+            settings.save_settings(*now)
 
     # -- 3D view ----------------------------------------------------------
 

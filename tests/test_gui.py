@@ -921,7 +921,7 @@ def test_settings_are_written_once_on_closing(context, qapp, monkeypatch):
 
     written, save = [], settings.save_settings
     monkeypatch.setattr(
-        settings, "save_settings", lambda new: (written.append(new), save(new))
+        settings, "save_settings", lambda *new: (written.append(new), save(*new))
     )
     window = open_and_wait(context, qapp, "h2o_631gd.wfn")
     window.checks["RCP"].setChecked(False)
@@ -984,3 +984,76 @@ def test_map_colors(context, qapp):
     window.settings_dialog.reset()
     assert window.settings["color_map_positive"] == "#d6604d"
     assert window.settings["map_size"] == 40
+
+
+def test_presets(context, qapp, monkeypatch):
+    from qtaim_analyzer import gui, settings
+
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.checks["RCP"].setChecked(False)
+    window.open_settings()
+    dialog, choice = window.settings_dialog, window.settings_dialog.preset_choice
+
+    def save(name):
+        monkeypatch.setattr(gui.QInputDialog, "getText", lambda *a, **k: (name, True))
+        dialog.save_preset()
+
+    def choose(name):
+        choice.setCurrentIndex(choice.findText(name))
+        choice.activated.emit(choice.currentIndex())
+
+    assert choice.currentText() == "Default" and not dialog.delete_button.isEnabled()
+    dialog.set_value("color_BCP", "#123456")
+    assert choice.currentIndex() == -1
+    save("  My   paper ")
+    dialog.spins["label_size"].setValue(30)
+    save("Poster")
+    assert [choice.itemText(k) for k in range(3)] == ["Default", "My paper", "Poster"]
+    assert choice.currentText() == "Poster" and dialog.delete_button.isEnabled()
+
+    choose("My paper")
+    assert dialog.spins["label_size"].value() == window.settings["label_size"] == 16
+    assert window.settings["color_BCP"] == "#123456"
+    choose("Default")
+    assert window.settings["color_BCP"] == settings.DEFAULTS["color_BCP"]
+    assert window.settings["show_RCP"] is False  # chosen in the main window
+
+    warned, answers = [], []
+    monkeypatch.setattr(gui.QMessageBox, "warning", lambda *a: warned.append(a[-1]))
+    monkeypatch.setattr(gui.QMessageBox, "question", lambda *a: answers.pop())
+    save("default")
+    save("   ")
+    assert len(warned) == 2 and set(window.presets) == {"My paper", "Poster"}
+    buttons = gui.QMessageBox.StandardButton
+    answers.append(buttons.No)
+    save("Poster")  # keeps the old one
+    assert window.presets["Poster"]["label_size"] == 30
+    choose("My paper")
+    answers.append(buttons.Yes)
+    dialog.delete_preset()
+    assert set(window.presets) == {"Poster"}
+    assert window.settings["color_BCP"] == "#123456"
+
+    window.close()
+    context.menus["Extensions/QTAIM Analyzer..."]()  # kept
+    window = context.windows[plugin.WINDOW_ID]
+    assert set(window.presets) == {"Poster"}
+    window.open_settings()
+    window.settings_dialog.apply_preset("Poster")
+    assert window.settings["label_size"] == 30
+
+
+def test_damaged_presets():
+    from qtaim_analyzer import settings
+
+    presets = {"a": {"label_size": 999, "x": 1}, "b": 3, "Default": {}, " ": {}}
+    with open(settings.SETTINGS_FILE, "w", encoding="utf-8") as handle:
+        json.dump({"presets": presets}, handle)
+    loaded = settings.load_presets()
+    assert list(loaded) == ["a"] and loaded["a"]["label_size"] == 72
+    assert set(loaded["a"]) == set(settings.PRESET_KEYS)
+    for text in ('{"presets": [1]}', "[]", "{broken"):
+        with open(settings.SETTINGS_FILE, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        assert settings.load_presets() == {}
+        assert settings.load_settings() == settings.DEFAULTS

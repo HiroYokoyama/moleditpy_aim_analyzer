@@ -113,6 +113,28 @@ CHOICES = {
 }
 
 
+#: What a preset holds: the values of Drawing Settings, not what the windows choose.
+PRESET_KEYS = [
+    key
+    for key in DEFAULTS
+    if not key.startswith(("show_", "map_")) and key != "molecule"
+]
+DEFAULT_PRESET = "Default"
+_NAME_LENGTH = 40
+
+
+def preset_name(text):
+    """*text* as the name of a preset; empty if it cannot be one."""
+    name = " ".join(str(text).split())[:_NAME_LENGTH].strip()
+    return "" if name.lower() == DEFAULT_PRESET.lower() else name
+
+
+def preset_values(values):
+    """The valid part of *values* that a preset holds; defaults for the rest."""
+    clean = sanitize(values)
+    return {key: clean[key] for key in PRESET_KEYS}
+
+
 def sanitize(data):
     """The defaults with the valid entries of *data*; numbers are clamped."""
     out = dict(DEFAULTS)
@@ -136,23 +158,41 @@ def sanitize(data):
     return out
 
 
-def load_settings():
+def _read():
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as handle:
-            return sanitize(json.load(handle))
+            data = json.load(handle)
     except FileNotFoundError:
-        return dict(DEFAULTS)
+        return {}
     except (OSError, ValueError) as exc:
         _LOG.warning("QTAIM Analyzer: ignoring unreadable %s: %s", SETTINGS_FILE, exc)
-        return dict(DEFAULTS)
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-def save_settings(settings):
-    """Write *settings*, replacing the file only once the new one is complete."""
+def load_settings():
+    return sanitize(_read())
+
+
+def load_presets():
+    """{name: values} of the presets the user has saved."""
+    saved = _read().get("presets")
+    if not isinstance(saved, dict):
+        return {}
+    return {
+        preset_name(name): preset_values(values)
+        for name, values in saved.items()
+        if preset_name(name) and isinstance(values, dict)
+    }
+
+
+def save_settings(settings, presets):
+    """Write everything, replacing the file only once the new one is complete."""
     temporary = SETTINGS_FILE + ".tmp"
     try:
         with open(temporary, "w", encoding="utf-8") as handle:
-            json.dump(sanitize(settings), handle, indent=2)
+            data = {**sanitize(settings), "presets": presets}
+            json.dump(data, handle, indent=2)
         os.replace(temporary, SETTINGS_FILE)
     except OSError as exc:
         _LOG.warning("QTAIM Analyzer: saving %s failed: %s", SETTINGS_FILE, exc)

@@ -53,7 +53,7 @@ draws them with the bond paths in the 3D view of the main window.
 **Model** shows the molecule as the AIM model (small atoms, thin sticks), as usual, translucent
 or not at all. **Drawing Settings...** sets colors, sizes, opacity and labels. **Atom labels** there
 names the atoms in the 3D view as in the tables and the 2D map, which helps to choose the plane of
-a map. The settings are saved when the window closes and kept for later sessions.
+a map. **Save As...** keeps the values of that window as a preset. The settings are saved when the window closes and kept for later sessions.
 
 | Column | Meaning (atomic units, path length in Å) |
 | :--- | :--- |
