@@ -83,6 +83,7 @@ class Wavefunction:
         )  # (orbital, primitive)
         self.occupations = np.asarray(occ, dtype=float)
         self.title = ""
+        self.before_chunk = None  # called often in a long evaluation; may raise
 
     @property
     def electrons(self):
@@ -149,7 +150,10 @@ class Wavefunction:
     def _chunks(self, points):
         points = np.asarray(points, dtype=float).reshape(-1, 3)
         size = max(1, 2_000_000 // max(1, len(self.exponents)))
-        return [points[k : k + size] for k in range(0, len(points), size)]
+        for k in range(0, len(points), size):
+            if self.before_chunk is not None:
+                self.before_chunk()
+            yield points[k : k + size]
 
     def density(self, points):
         """Electron density at *points*, shape (N,)."""

@@ -65,10 +65,9 @@ def initialize(context):
     def save_state():
         window = context.get_window(WINDOW_ID)
         try:
-            path = window.path_for_project() if window is not None else None
+            return window.state_for_project() if window is not None else {}
         except RuntimeError:  # the Qt object is already gone
-            path = None
-        return {"wfn": path} if path else {}
+            return {}
 
     def load_state(state):
         path = state.get("wfn") if isinstance(state, dict) else None
@@ -77,16 +76,16 @@ def initialize(context):
         from PySide6.QtCore import QTimer
 
         # The host calls this before it has restored the molecule of the project.
-        QTimer.singleShot(0, lambda: reopen(path))
+        QTimer.singleShot(0, lambda: reopen(path, state.get("results")))
 
-    def reopen(path):
+    def reopen(path, results):
         found = _find_file(path, context.get_current_file())
-        if found is None:
+        if results is None and found is None:
             context.show_status_message(
                 f"AIM Analyzer: {os.path.basename(path)} was not found."
             )
             return
-        _open_window(context).restore_file(found)
+        _open_window(context).restore(found or path, results)
 
     context.register_save_handler(save_state)
     context.register_load_handler(load_state)

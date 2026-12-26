@@ -1,5 +1,6 @@
 """The window, with real PySide6 and an off-screen plotter."""
 
+import json
 import os
 import re
 import shutil
@@ -102,10 +103,15 @@ def open_file(ctx, path):
 def open_and_wait(ctx, qapp, name):
     open_file(ctx, os.path.join(FOLDER, name))
     window = ctx.windows[plugin.WINDOW_ID]
-    worker = window._worker
-    assert worker is not None and worker.wait(60000)
-    qapp.processEvents()
+    calculate_and_wait(window, qapp)
     return window
+
+
+def calculate_and_wait(window, qapp):
+    assert window._worker is None and window.topology is None
+    window.calculate_button.click()
+    assert window._worker.wait(60000)
+    qapp.processEvents()
 
 
 def test_metadata():
@@ -153,6 +159,7 @@ def test_unreadable_file_is_reported(context, qapp, tmp_path, monkeypatch):
 
 def test_closing_while_searching(context, qapp):
     open_file(context, os.path.join(FOLDER, "benzene.wfn"))
+    context.windows[plugin.WINDOW_ID].calculate_button.click()
     context.windows[plugin.WINDOW_ID].close()
     qapp.processEvents()
     assert set(context.plotter.actors) == {"atoms"}
@@ -238,39 +245,140 @@ def test_another_molecule_ends_the_overlay(context, qapp):
     assert window.table.rowCount() == 0 and not window.export_button.isEnabled()
 
 
-def test_project_reopens_the_file(context, qapp, tmp_path):
-    assert context.save() == {}
-    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
-    assert context.modified == 1
-    state, water = context.save(), context.current_molecule
-    assert os.path.isabs(state["wfn"])
-    context.current_molecule = object()  # another molecule: nothing to note
-    assert context.save() == {}
-    window.close()
-    assert context.save() == {}
-
-    context.load(state)
-    context.current_molecule = water  # restored by the host after the handler
-    qapp.processEvents()
+def test_another_molecule_during_the_search(context, qapp):
+    open_file(context, os.path.join(FOLDER, "benzene.wfn"))
     window = context.windows[plugin.WINDOW_ID]
+    window.calculate_button.click()
+    context.current_molecule = object()
+    context.draw_molecule_3d(None)
+    window.follow_host()
     assert window._worker.wait(60000)
     qapp.processEvents()
-    assert window.table.rowCount() == 2 and context.modified == 1
-    assert context.save() == state
-    window.close()
+    assert window.topology is None and window.table.rowCount() == 0
+    assert set(context.plotter.actors) == {"atoms"}
+    assert not window.calculate_button.isEnabled()
 
-    # Moved together with the project, and holding another molecule by now.
-    shutil.copy(os.path.join(FOLDER, "cubane.wfn"), tmp_path / "moved.wfn")
-    context.project, context.current_molecule = str(tmp_path / "a.pmeprj"), water
-    context.load({"wfn": str(tmp_path / "gone" / "moved.wfn")})
+
+def test_progress_and_cancel(context, qapp):
+    window = open_and_wait(context, qapp, "water_dimer.wfn")
+    status, modified = window.status.text(), context.modified
+    window.calculate_button.click()
+    worker, progress = window._worker, window._progress
+    stages = []
+    worker.progress.connect(lambda *args: stages.append(args))
+    progress.forceShow()
+    assert progress.isVisible() and not window.calculate_button.isEnabled()
+    progress.canceled.emit()  # what the Cancel button does
+    assert worker.wait(5000)
     qapp.processEvents()
+    assert window._worker is None and window._progress is None
+    assert window.calculate_button.isEnabled() and window.open_button.isEnabled()
+    # The earlier results are still there and nothing was taken over.
+    assert window.table.rowCount() == 5 and window.status.text() == status
+    assert context.modified == modified and "cancelled" in context.messages[-1]
+    assert window.wfn.before_chunk is None
+
+    window.calculate_button.click()  # and it can be started again
+    window._worker.progress.connect(lambda *args: stages.append(args))
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    assert window._progress is None and context.modified == modified + 1
+    assert all(text and 0 <= percent <= 100 for text, percent in stages)
+    assert any("bond paths" in text for text, _ in stages)
+
+
+def test_cancel_before_the_first_result(context, qapp):
+    open_file(context, os.path.join(FOLDER, "cubane.wfn"))
     window = context.windows[plugin.WINDOW_ID]
-    assert "no longer holds" in window.status.text()
-    assert context.current_molecule is water and context.save() == {}
-    window.close()
-
-    context.load({"wfn": str(tmp_path / "missing.wfn")})
+    status = window.status.text()
+    window.calculate_button.click()
+    worker = window._worker
+    window._progress.canceled.emit()
+    assert worker.wait(5000)
     qapp.processEvents()
+    assert window.topology is None and window.table.rowCount() == 0
+    assert window.status.text() == status and list(context.save()) == ["wfn"]
+
+
+def test_opening_does_not_calculate(context, qapp):
+    context.menus["Extensions/AIM Analyzer..."]()
+    window = context.windows[plugin.WINDOW_ID]
+    assert not window.calculate_button.isEnabled()
+    assert context.save() == {}  # nothing open, and no molecule either
+    window.load_file(os.path.join(FOLDER, "h2o_631gd.wfn"))
+    assert window._worker is None and window.table.rowCount() == 0
+    assert {"aim_atoms", "aim_sticks"} <= set(context.plotter.actors)
+    assert "Calculate" in window.status.text()
+    assert list(context.save()) == ["wfn"]
+
+
+def reload(context, qapp, state, molecule):
+    """Open a project with *state* and *molecule*, through JSON as the host does."""
+    context.windows[plugin.WINDOW_ID].close()
+    context.load(json.loads(json.dumps(state)))
+    context.current_molecule = molecule  # restored after the handler has run
+    qapp.processEvents()
+    return context.windows[plugin.WINDOW_ID]
+
+
+def test_project_keeps_the_results(context, qapp, tmp_path):
+    copied = tmp_path / "dimer.wfn"
+    shutil.copy(os.path.join(FOLDER, "water_dimer.wfn"), copied)
+    window = open_and_wait(context, qapp, copied)
+    assert context.modified == 2  # opened, calculated
+
+    def cells():
+        table = window.table
+        return [
+            [table.item(r, c).text() for c in range(table.columnCount())]
+            for r in range(table.rowCount())
+        ]
+
+    before, status, state = cells(), window.status.text(), context.save()
+    molecule = context.current_molecule
+    copied.unlink()  # the results do not need the file
+    window = reload(context, qapp, state, molecule)
+    assert window._worker is None and context.modified == 2
+    assert cells() == before and window.status.text() == status
+    assert {"aim_BCP", "aim_paths", "aim_atoms"} <= set(context.plotter.actors)
+    again = context.save()
+    assert again["wfn"] == state["wfn"]
+    assert len(again["results"]["points"]) == len(state["results"]["points"])
+
+    # Calculating again does need it.
+    from aim_analyzer import gui
+
+    shown = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(gui.QMessageBox, "critical", lambda *a: shown.append(a[-1]))
+        window.calculate_button.click()
+    assert shown and window.table.rowCount() == 5
+    shutil.copy(os.path.join(FOLDER, "water_dimer.wfn"), copied)
+    window.calculate_button.click()
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    assert cells() == before
+
+
+def test_project_with_unusable_state(context, qapp, tmp_path):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    state, water = context.save(), context.current_molecule
+
+    # Damaged results: the file is opened instead.
+    for damage in ({"format": 99}, {"points": [{}]}, {"coords": [[1, 2]]}):
+        broken = {**state, "results": {**state["results"], **damage}}
+        window = reload(context, qapp, broken, water)
+        assert window.topology is None and "Calculate" in window.status.text()
+
+    # No results, moved with the project, and another molecule by now.
+    shutil.copy(os.path.join(FOLDER, "cubane.wfn"), tmp_path / "moved.wfn")
+    context.project = str(tmp_path / "a.pmeprj")
+    moved = {"wfn": str(tmp_path / "gone" / "moved.wfn")}
+    window = reload(context, qapp, moved, water)
+    assert "does not hold" in window.status.text()
+    assert context.current_molecule is water and context.save() == {}
+
+    reload(context, qapp, {"wfn": str(tmp_path / "missing.wfn")}, water)
     assert "missing.wfn was not found" in context.messages[-1]
     for damaged in (None, [], {}, {"wfn": 3}):
         context.load(damaged)
