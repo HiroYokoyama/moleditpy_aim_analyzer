@@ -34,8 +34,7 @@ relation. If they do not, some are missing.
 verification, its limits and the literature. [tests/README.md](tests/README.md) gives the
 origin of the test data.
 
-The wavefunction files used for testing were written by ORCA. The keywords for Gaussian
-follow its documentation; a `.wfn` file from Gaussian has not been tested yet.
+Files written by ORCA 6.1.1 (`orca_2aim`) and Gaussian 16 (`Output=WFN`) were tested.
 
 ## License
 

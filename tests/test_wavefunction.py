@@ -1,4 +1,4 @@
-"""The density and its derivatives, against ORCA's own output for the same jobs."""
+"""The density and its derivatives, against ORCA's and Gaussian's own results."""
 
 import csv
 import os
@@ -84,6 +84,40 @@ def test_density_matches_orca_molden_file():
         points = np.array([[float(r[k]) for k in "xyz"] for r in mine])
         expected = np.array([float(r["rho"]) for r in mine])
         np.testing.assert_allclose(load(name).density(points), expected, rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "name", ["gaussian_h2o_ccpvqz", "gaussian_ch2_triplet", "gaussian_water_dimer"]
+)
+def test_integrals_match_gaussian(name):
+    wfn = load(name)
+    points, weights = molecular_grid(wfn.coords)
+    rho, _, _, kinetic = wfn.derivatives(points)
+    printed = re.findall(r"KE= *(\S+)", text_of(name + ".log"))[-1]
+    assert weights @ rho == pytest.approx(wfn.electrons, abs=1e-3)
+    assert weights @ kinetic == pytest.approx(float(printed.replace("D", "E")), 1e-5)
+
+
+@pytest.mark.parametrize(
+    "name, core", [("gaussian_h2o_ccpvqz", [0]), ("gaussian_ch2_triplet", [0, 5])]
+)
+def test_values_match_cubegen(name, core):
+    """cubegen leaves the 1s core out of the density, but not out of the Laplacian.
+
+    The tolerance is tight enough to notice g functions in a wrong order.
+    """
+    rows = csv.DictReader(text_of("gaussian_cubegen.csv").splitlines())
+    mine = [r for r in rows if r["system"] == name]
+    assert len(mine) == 60
+    points = np.array([[float(r[k]) for k in "xyz"] for r in mine])
+    valence, expected = (
+        np.array([float(r[k]) for r in mine]) for k in ("valence_rho", "laplacian")
+    )
+    wfn = load(name)
+    laplacian = np.trace(wfn.derivatives(points)[2], axis1=1, axis2=2)
+    np.testing.assert_allclose(laplacian, expected, rtol=5e-5)
+    wfn.occupations[core] = 0.0
+    np.testing.assert_allclose(wfn.density(points), valence, rtol=5e-5)
 
 
 @pytest.mark.parametrize("name", ["h2o_ccpvqz", "ch2_triplet"])

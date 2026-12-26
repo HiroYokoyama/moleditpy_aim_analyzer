@@ -2,18 +2,23 @@
 
 ## Sample outputs
 
-The files in `sample_outputs/` come from ORCA 6.1.1 calculations made for this project:
+The files in `sample_outputs/` come from calculations of small textbook molecules (water,
+its dimer, triplet CH₂, benzene, cubane) made for this project with ORCA 6.1.1 and, where the
+name starts with `gaussian_`, with Gaussian 16 (B3LYP):
 
 | Files | Origin |
 |---|---|
 | `*.wfn` | written by `orca_2aim` from the converged orbitals |
 | `*.out` | output of the same jobs, passed through `tools/sanitize_orca_output.py` |
 | `orca_molden_density.csv` | densities at 60 points per system, evaluated from the Molden file that `orca_2mkl` wrote for the same job, with the orbital engine of the Molden Analyzer plugin |
+| `gaussian_*.wfn` | written by Gaussian (`Output=WFN`) |
+| `gaussian_*.log` | output of the same jobs, passed through `tools/sanitize_gaussian_log.py` |
+| `gaussian_cubegen.csv` | density without the 1s core and Laplacian at 60 grid points per system, taken from cubes that `cubegen` wrote for the same jobs |
 | `critical_points.csv` | critical points and their properties in atomic units, computed by this plugin and written by `tools/make_reference_points.py`; it detects changes and is not an independent check |
 
 `test_fixture_privacy.py` checks that they name no user, machine or path.
 
-The automated tests compare with these ORCA results, with finite differences and with
+The automated tests compare with these ORCA and Gaussian results, with finite differences and with
 the Poincaré–Hopf relation. None of them needs or contains output of Multiwfn.
 
 ## Notice: comparison with Multiwfn
@@ -38,7 +43,7 @@ Multiwfn did not finish the search, from the `.wfn` or the Molden file of ORCA, 
 system was not compared.
 
 The values in `critical_points.csv` for these five systems are the ones that were compared.
-The bond path lengths, the atoms assigned to each bond and all values of CH₂ were not.
+The bond path lengths, the atoms assigned to each bond and all values of CH₂ and of the Gaussian files were not.
 
 Multiwfn asks to be cited wherever it is used:
 
