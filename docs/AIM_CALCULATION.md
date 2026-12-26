@@ -119,13 +119,15 @@ dashed paths only mark a small ρ (threshold in the settings), not a kind of bon
 
 ## 6. Verification
 
-`tests/` compares mainly with results that ORCA wrote for the same jobs:
+`tests/` compares mainly with results that ORCA and Gaussian wrote for the same jobs:
 
 | Check | Reference | Tolerance |
 |---|---|---|
 | ρ at 360 points, s to g functions | Molden file of `orca_2mkl`, through the MO engine | 10⁻⁶ relative |
 | ∫ρ | number of electrons | 10⁻³ |
 | ∫G | kinetic energy printed by ORCA | 10⁻⁴ relative |
+| valence ρ and ∇²ρ at 120 points, s to g functions | `cubegen` of Gaussian | 5 × 10⁻⁵ relative |
+| ∫G | kinetic energy printed by Gaussian | 10⁻⁵ relative |
 | ∫∇²ρ | 0 | 0.05 |
 | gradient and Hessian | finite differences | 10⁻⁵, 10⁻⁴ |
 | position and properties of every critical point | earlier results of this plugin (`critical_points.csv`) | 10⁻⁷ in ρ, 10⁻⁵ or 10⁻⁶ in the others, 10⁻³ in path length |

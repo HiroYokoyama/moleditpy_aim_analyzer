@@ -24,6 +24,9 @@ def load(name):
         ("water_dimer", (6, 5, 0, 0)),
         ("benzene", (12, 12, 1, 0)),
         ("cubane", (16, 20, 6, 1)),
+        ("gaussian_h2o_ccpvqz", (3, 2, 0, 0)),
+        ("gaussian_ch2_triplet", (3, 2, 0, 0)),
+        ("gaussian_water_dimer", (6, 5, 0, 0)),
     ],
 )
 def test_known_topologies(name, counts):
