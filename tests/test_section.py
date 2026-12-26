@@ -7,9 +7,9 @@ import os
 import numpy as np
 import pytest
 
-from aim_analyzer import section
-from aim_analyzer.topology import analyze
-from aim_analyzer.wavefunction import BOHR_TO_ANGSTROM, read_wfn
+from qtaim_analyzer import section
+from qtaim_analyzer.topology import analyze
+from qtaim_analyzer.wavefunction import BOHR_TO_ANGSTROM, read_wfn
 
 FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
 

@@ -11,8 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from aim_analyzer.topology import analyze
-from aim_analyzer.wavefunction import read_wfn
+from qtaim_analyzer.topology import analyze
+from qtaim_analyzer.wavefunction import read_wfn
 
 COLUMNS = [
     "system",

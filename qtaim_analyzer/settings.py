@@ -129,7 +129,7 @@ def load_settings():
     except FileNotFoundError:
         return dict(DEFAULTS)
     except (OSError, ValueError) as exc:
-        _LOG.warning("AIM Analyzer: ignoring unreadable %s: %s", SETTINGS_FILE, exc)
+        _LOG.warning("QTAIM Analyzer: ignoring unreadable %s: %s", SETTINGS_FILE, exc)
         return dict(DEFAULTS)
 
 
@@ -141,4 +141,4 @@ def save_settings(settings):
             json.dump(sanitize(settings), handle, indent=2)
         os.replace(temporary, SETTINGS_FILE)
     except OSError as exc:
-        _LOG.warning("AIM Analyzer: saving %s failed: %s", SETTINGS_FILE, exc)
+        _LOG.warning("QTAIM Analyzer: saving %s failed: %s", SETTINGS_FILE, exc)

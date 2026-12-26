@@ -13,7 +13,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("rdkit")
 pv = pytest.importorskip("pyvista")
 
-import aim_analyzer as plugin
+import qtaim_analyzer as plugin
 
 FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
 
@@ -97,7 +97,7 @@ def context(qapp):
 
 
 def open_file(ctx, path):
-    ctx.menus["Extensions/AIM Analyzer..."]()
+    ctx.menus["Extensions/QTAIM Analyzer..."]()
     ctx.windows[plugin.WINDOW_ID].load_file(str(path))
 
 
@@ -122,7 +122,7 @@ def test_metadata():
 
 def test_registration(context):
     # FakeContext has no file opener or drop handler: using one would fail here.
-    assert list(context.menus) == ["Extensions/AIM Analyzer..."]
+    assert list(context.menus) == ["Extensions/QTAIM Analyzer..."]
     assert len(context.resets) == 1
 
 
@@ -147,7 +147,7 @@ def test_open_draw_select_and_close(context, qapp):
 
 
 def test_unreadable_file_is_reported(context, qapp, tmp_path, monkeypatch):
-    from aim_analyzer import gui
+    from qtaim_analyzer import gui
 
     shown = []
     monkeypatch.setattr(gui.QMessageBox, "critical", lambda *a: shown.append(a[-1]))
@@ -168,7 +168,7 @@ def test_closing_while_searching(context, qapp):
 
 def test_settings_window(context, qapp):
     """Each change is drawn, kept and found again by the next window."""
-    from aim_analyzer import settings
+    from qtaim_analyzer import settings
 
     window = open_and_wait(context, qapp, "water_dimer.wfn")
     actors = context.plotter.actors
@@ -194,7 +194,7 @@ def test_settings_window(context, qapp):
 
 
 def test_damaged_settings_fall_back_to_defaults():
-    from aim_analyzer import settings
+    from qtaim_analyzer import settings
 
     bad = {
         "color_BCP": "red",
@@ -302,7 +302,7 @@ def test_cancel_before_the_first_result(context, qapp):
 
 
 def test_opening_does_not_calculate(context, qapp):
-    context.menus["Extensions/AIM Analyzer..."]()
+    context.menus["Extensions/QTAIM Analyzer..."]()
     window = context.windows[plugin.WINDOW_ID]
     assert not window.calculate_button.isEnabled()
     assert context.save() == {}  # nothing open, and no molecule either
@@ -347,7 +347,7 @@ def test_project_keeps_the_results(context, qapp, tmp_path):
     assert len(again["results"]["points"]) == len(state["results"]["points"])
 
     # Calculating again does need it.
-    from aim_analyzer import gui
+    from qtaim_analyzer import gui
 
     shown = []
     with pytest.MonkeyPatch.context() as patch:
@@ -393,9 +393,9 @@ def map_and_wait(window, qapp):
 
 
 def test_map_before_and_after_the_search(context, qapp, tmp_path, monkeypatch):
-    from aim_analyzer import gui, map_window, settings
+    from qtaim_analyzer import gui, map_window, settings
 
-    context.menus["Extensions/AIM Analyzer..."]()
+    context.menus["Extensions/QTAIM Analyzer..."]()
     window = context.windows[plugin.WINDOW_ID]
     assert not window.map_button.isEnabled()
     window.load_file(os.path.join(FOLDER, "benzene.wfn"))

@@ -1,9 +1,9 @@
-"""Plugin entry points and metadata for the AIM Analyzer plugin."""
+"""Plugin entry points and metadata for the QTAIM Analyzer plugin."""
 
 import logging
 import os
 
-PLUGIN_NAME = "AIM Analyzer"
+PLUGIN_NAME = "QTAIM Analyzer"
 PLUGIN_VERSION = "0.2.0"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
@@ -20,7 +20,7 @@ PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
 PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9"
 PLUGIN_LICENSE = "LGPL-3.0-or-later"
 
-WINDOW_ID = "aim_analyzer"
+WINDOW_ID = "qtaim_analyzer"
 _LOG = logging.getLogger(__name__)
 
 
@@ -61,7 +61,7 @@ def initialize(context):
         try:
             window.close()
         except RuntimeError as exc:  # the Qt object is already gone
-            _LOG.warning("AIM Analyzer: closing the window on reset failed: %s", exc)
+            _LOG.warning("QTAIM Analyzer: closing the window on reset failed: %s", exc)
 
     def save_state():
         window = context.get_window(WINDOW_ID)
@@ -83,7 +83,7 @@ def initialize(context):
         found = _find_file(path, context.get_current_file())
         if results is None and found is None:
             context.show_status_message(
-                f"AIM Analyzer: {os.path.basename(path)} was not found."
+                f"QTAIM Analyzer: {os.path.basename(path)} was not found."
             )
             return
         _open_window(context).restore(found or path, results)
@@ -91,4 +91,6 @@ def initialize(context):
     context.register_save_handler(save_state)
     context.register_load_handler(load_state)
     context.register_document_reset_handler(handle_reset)
-    context.add_menu_action("Extensions/AIM Analyzer...", lambda: _open_window(context))
+    context.add_menu_action(
+        "Extensions/QTAIM Analyzer...", lambda: _open_window(context)
+    )

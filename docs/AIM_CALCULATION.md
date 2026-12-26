@@ -1,7 +1,7 @@
 # How the Critical Points Are Found
 
-Reference for `aim_analyzer/wavefunction.py`, `aim_analyzer/topology.py` and
-`aim_analyzer/section.py`, which read a `.wfn` file, evaluate the electron density with its
+Reference for `qtaim_analyzer/wavefunction.py`, `qtaim_analyzer/topology.py` and
+`qtaim_analyzer/section.py`, which read a `.wfn` file, evaluate the electron density with its
 derivatives, search its critical points and map it on a plane. Anyone changing them should verify the result numerically, not by eye: a wrong
 density still gives a plausible picture. See [Verification](#6-verification).
 

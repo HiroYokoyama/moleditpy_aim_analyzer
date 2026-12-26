@@ -11,7 +11,7 @@ os.environ.setdefault("MOLEDITPY_HEADLESS", "1")
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
     """Never read or write the developer's real settings.json."""
-    from aim_analyzer import settings
+    from qtaim_analyzer import settings
 
     monkeypatch.setattr(settings, "SETTINGS_FILE", str(tmp_path / "settings.json"))
 

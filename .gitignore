@@ -5,4 +5,4 @@ __pycache__/
 dist/
 build/
 *.egg-info/
-aim_analyzer/settings.json
+qtaim_analyzer/settings.json
