@@ -78,7 +78,7 @@ def _numbers(value, *shape):
 
 
 def _version(value):
-    """The version of the plugin noted with results; those before 0.5.1 have none."""
+    """The version of the plugin noted with results; those before 0.6.0 have none."""
     known = isinstance(value, str) and re.fullmatch(r"\d+(\.\d+){1,3}", value)
     return value if known else ""
 

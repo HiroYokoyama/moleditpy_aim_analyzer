@@ -51,9 +51,9 @@ draws them with the bond paths in the 3D view of the main window.
    can be added later. What is calculated already is grayed out until a file is opened again.
 
 **Model** shows the molecule as the AIM model (small atoms, thin sticks), as usual, translucent
-or not at all. **Atom labels** names the atoms in the 3D view as in the tables and the 2D map,
-which helps to choose the plane of a map. This and the drawing settings are kept for later
-sessions.
+or not at all. **Drawing Settings...** sets colors, sizes, opacity and labels. **Atom labels** there
+names the atoms in the 3D view as in the tables and the 2D map, which helps to choose the plane of
+a map. **Save As...** keeps the values of that window as a preset. The settings are saved when the window closes and kept for later sessions.
 
 | Column | Meaning (atomic units, path length in Å) |
 | :--- | :--- |
@@ -97,6 +97,7 @@ and bond paths.
 
 - The contours are at 2, 4 and 8 times powers of ten (atomic units). For ∇²ρ, red with solid
   lines is positive and blue with dashed lines is negative, where the density is concentrated.
+  Colors, line widths and sizes can be changed in **Drawing Settings...**.
 - Atoms, critical points and bond paths are marked if they lie within the given distance of the
   plane; the others are left out.
 - **Show in 3D view** draws the map on its plane in the main window.

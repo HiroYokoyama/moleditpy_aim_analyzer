@@ -6,8 +6,8 @@ import logging
 import os
 
 import numpy as np
-from matplotlib import colormaps
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.colors import to_rgb
 from matplotlib.figure import Figure
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -37,15 +37,23 @@ _LAYERS = {
 }
 
 
-def level_colors(quantity):
-    """One RGB color for each interval between the levels and for both ends."""
-    count = len(section.levels(quantity)) + 1
+def level_colors(quantity, options):
+    """One RGB color for each interval between the levels and for both ends.
+
+    ∇²ρ goes from white near zero over the chosen color to a dark shade of it.
+    """
+    at, where = np.linspace(0, 1, len(section.levels(quantity)) + 1), [0, 1]
     if quantity == "rho":
-        return colormaps["YlGnBu"](np.linspace(0.0, 0.85, count))[:, :3]
-    return colormaps["RdBu_r"](np.linspace(0.08, 0.92, count))[:, :3]
+        stops = [to_rgb(options["color_map_low"]), to_rgb(options["color_map_high"])]
+    else:
+        positive = np.array(to_rgb(options["color_map_positive"]))
+        negative = np.array(to_rgb(options["color_map_negative"]))
+        stops = [0.6 * negative, negative, [0.97] * 3, positive, 0.6 * positive]
+        where = [0, 0.18, 0.5, 0.82, 1]
+    return np.stack([np.interp(at, where, c) for c in np.transpose(stops)], axis=1)
 
 
-def surface(done, quantity):
+def surface(done, quantity, options):
     """The map as a mesh in angstrom with the colors of the figure."""
     import pyvista as pv
 
@@ -55,7 +63,7 @@ def surface(done, quantity):
     index = np.searchsorted(
         section.levels(quantity), done.values(quantity).ravel(), side="right"
     )
-    mesh["rgb"] = (255 * level_colors(quantity)[index]).astype(np.uint8)
+    mesh["rgb"] = (255 * level_colors(quantity, options)[index]).astype(np.uint8)
     return mesh
 
 
@@ -270,7 +278,7 @@ class MapWindow(QDialog):
         text = settings.MAP_QUANTITIES[quantity]
         if options["map_fill"]:
             filled = ax.contourf(
-                u, v, values, levels=levels, colors=level_colors(quantity), extend="both"
+                u, v, values, levels=levels, colors=level_colors(quantity, options), extend="both"
             )  # fmt: skip
             shown = levels[::3] if quantity == "rho" else levels[::5]
             bar = self.figure.colorbar(filled, ax=ax, ticks=shown, shrink=0.8)
@@ -280,7 +288,7 @@ class MapWindow(QDialog):
             inside = levels[(levels > values.min()) & (levels < values.max())]
             if len(inside):
                 ax.contour(
-                    u, v, values, levels=inside, colors="black", linewidths=0.6,
+                    u, v, values, levels=inside, colors=options["color_map_lines"], linewidths=options["size_map_lines"],
                     linestyles=["dashed" if x < 0 else "solid" for x in inside],
                 )  # fmt: skip
         self._mark(ax)
@@ -304,14 +312,19 @@ class MapWindow(QDialog):
             for path in (path for p in points for path in p.paths):
                 line = flat(path)
                 line[np.abs(line[:, 2]) > reach] = np.nan
-                ax.plot(line[:, 0], line[:, 1], color=options["color_paths"], lw=2)
+                ax.plot(
+                    line[:, 0],
+                    line[:, 1],
+                    color=options["color_paths"],
+                    lw=options["size_map_paths"],
+                )
         if options["map_atoms"]:
             wfn = self.owner.wfn
             for k, (x, y, height) in enumerate(flat(wfn.coords)):
                 if abs(height) <= reach:
                     ax.text(
                         x, y, report.atom_label(wfn, k), ha="center", va="center",
-                        fontsize=9, clip_on=True,
+                        fontsize=options["size_map_text"], clip_on=True,
                         bbox={"boxstyle": "round,pad=0.15", "fc": "white", "alpha": 0.8, "lw": 0},
                     )  # fmt: skip
         if options["map_cps"]:
@@ -319,7 +332,7 @@ class MapWindow(QDialog):
                 x, y, height = flat(point.position)[0]
                 if abs(height) <= reach:
                     ax.plot(
-                        x, y, "o", ms=6, mec="black", mew=0.6,
+                        x, y, "o", ms=options["size_map_points"], mec="black", mew=0.6,
                         color=options.get("color_" + point.kind, "#7f7f7f"),
                     )  # fmt: skip
 
@@ -327,7 +340,8 @@ class MapWindow(QDialog):
         """What the 3D view is to show, or None."""
         if self.section is None or not self.in_3d.isChecked():
             return None
-        return surface(self.section, self.owner.settings["map_quantity"])
+        options = self.owner.settings
+        return surface(self.section, options["map_quantity"], options)
 
     # -- files ------------------------------------------------------------
 

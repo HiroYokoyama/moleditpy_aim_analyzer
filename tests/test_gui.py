@@ -187,6 +187,8 @@ def test_settings_window(context, qapp):
     dialog.spins["label_size"].setValue(30)
     window.checks["BCP"].setChecked(False)
     assert "aim_labels-labels" not in actors
+    assert not os.path.exists(settings.SETTINGS_FILE)  # written once, on closing
+    dialog.close()
     saved = settings.load_settings()
     assert (saved["label_size"], saved["label_content"]) == (30, "rho")
     assert saved["show_BCP"] is False and saved["dash_weak"] is False
@@ -420,7 +422,7 @@ def map_and_wait(window, qapp):
 
 
 def test_map_before_and_after_the_search(context, qapp, tmp_path, monkeypatch):
-    from qtaim_analyzer import gui, map_window, settings
+    from qtaim_analyzer import gui, map_window
 
     context.menus["Extensions/QTAIM Analyzer..."]()
     window = context.windows[plugin.WINDOW_ID]
@@ -446,7 +448,7 @@ def test_map_before_and_after_the_search(context, qapp, tmp_path, monkeypatch):
     map_and_wait(window, qapp)
     assert "+1.00" in view.figure.axes[0].get_title()
     assert not view.figure.axes[0].lines and not view.figure.axes[0].texts
-    assert settings.load_settings()["map_quantity"] == "rho"
+    assert window.settings["map_quantity"] == "rho"
 
     actors = context.plotter.actors
     view.in_3d.setChecked(True)
@@ -775,7 +777,9 @@ def test_atom_labels(context, qapp):
     window = context.windows[plugin.WINDOW_ID]
     actors = context.plotter.actors
     assert "aim_names-labels" not in actors
-    window.checks["names"].setChecked(True)  # before anything is calculated
+    window.open_settings()
+    check = window.settings_dialog.checks["label_atoms"]
+    check.setChecked(True)  # before anything is calculated
     assert actors["aim_names-labels"] == ["O1", "H2", "H3"]
     window.open_map()
     combo = window.map_window.atoms[0]
@@ -785,9 +789,9 @@ def test_atom_labels(context, qapp):
     window.change_settings({"label_BCP": True})
     assert actors["aim_names-labels"] == ["O1", "H2", "H3"]
     assert actors["aim_labels-labels"] == ["BCP1", "BCP2"]
-    window.checks["names"].setChecked(False)
+    check.setChecked(False)
     assert "aim_names-labels" not in actors and "aim_labels-labels" in actors
-    window.checks["names"].setChecked(True)
+    check.setChecked(True)
     window.close()
     assert set(actors) == {"atoms"}
     open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))  # kept
@@ -910,3 +914,146 @@ def test_file_dropped_on_a_closing_window(context, qapp, monkeypatch):
     window.close()
     qapp.processEvents()
     assert window.wfn is None and context.current_molecule is None
+
+
+def test_settings_are_written_once_on_closing(context, qapp, monkeypatch):
+    from qtaim_analyzer import settings
+
+    written, save = [], settings.save_settings
+    monkeypatch.setattr(
+        settings, "save_settings", lambda *new: (written.append(new), save(*new))
+    )
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.checks["RCP"].setChecked(False)
+    window.open_settings()
+    window.settings_dialog.spins["point_radius"].setValue(0.2)
+    window.open_map()
+    window.map_window.checks["map_fill"].setChecked(False)
+    assert not written
+    window.close()
+    assert len(written) == 1
+    saved = settings.load_settings()
+    assert (saved["show_RCP"], saved["map_fill"]) == (False, False)
+    assert saved["point_radius"] == 0.2
+    context.menus["Extensions/QTAIM Analyzer..."]()
+    context.windows[plugin.WINDOW_ID].close()  # nothing changed
+    assert len(written) == 1
+
+
+def test_map_colors(context, qapp):
+    from qtaim_analyzer import settings
+    from qtaim_analyzer.map_window import level_colors
+
+    chosen = {
+        **settings.DEFAULTS, "color_map_positive": "#00ff00",
+        "color_map_negative": "#ff00ff", "color_map_low": "#000000",
+        "color_map_high": "#ff0000",
+    }  # fmt: skip
+    colors = level_colors("laplacian", chosen)
+    assert np.allclose(colors[-1], (0, 0.6, 0)) and np.allclose(
+        colors[0], (0.6, 0, 0.6)
+    )
+    assert colors[len(colors) // 2].min() > 0.85  # nearly white around zero
+    colors = level_colors("rho", chosen)
+    assert np.allclose(colors[[0, -1]], [(0, 0, 0), (1, 0, 0)])
+
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.open_map()
+    view = window.map_window
+    view.spins["map_size"].setValue(40)
+    map_and_wait(window, qapp)
+    view.in_3d.setChecked(True)
+    before = context.plotter.actors["aim_map"]["rgb"].copy()
+    window.open_settings()
+    window.settings_dialog.set_value("color_map_positive", "#00ff00")
+    assert (context.plotter.actors["aim_map"]["rgb"] != before).any()
+    window.settings_dialog.set_value("color_map_lines", "#123456")
+    edges = [c.get_edgecolor() for c in view.figure.axes[0].collections]
+    assert any(
+        np.allclose(e[0][:3], [0x12 / 255, 0x34 / 255, 0x56 / 255])
+        for e in edges
+        if len(e)
+    )
+    for key, value in (("lines", 1.5), ("paths", 3.0), ("points", 9.0), ("text", 14)):
+        window.settings_dialog.spins["size_map_" + key].setValue(value)
+    ax = view.figure.axes[0]
+    assert any(1.5 in c.get_linewidth() for c in ax.collections)
+    assert {t.get_fontsize() for t in ax.texts} == {14}
+    assert 3.0 in {line.get_linewidth() for line in ax.lines}
+    assert 9.0 in {line.get_markersize() for line in ax.lines}
+    window.settings_dialog.reset()
+    assert window.settings["color_map_positive"] == "#d6604d"
+    assert window.settings["map_size"] == 40
+
+
+def test_presets(context, qapp, monkeypatch):
+    from qtaim_analyzer import gui, settings
+
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.checks["RCP"].setChecked(False)
+    window.open_settings()
+    dialog, choice = window.settings_dialog, window.settings_dialog.preset_choice
+
+    def save(name):
+        monkeypatch.setattr(gui.QInputDialog, "getText", lambda *a, **k: (name, True))
+        dialog.save_preset()
+
+    def choose(name):
+        choice.setCurrentIndex(choice.findText(name))
+        choice.activated.emit(choice.currentIndex())
+
+    assert choice.currentText() == "Default" and not dialog.delete_button.isEnabled()
+    dialog.set_value("color_BCP", "#123456")
+    assert choice.currentIndex() == -1
+    save("  My   paper ")
+    dialog.spins["label_size"].setValue(30)
+    save("Poster")
+    assert [choice.itemText(k) for k in range(3)] == ["Default", "My paper", "Poster"]
+    assert choice.currentText() == "Poster" and dialog.delete_button.isEnabled()
+
+    choose("My paper")
+    assert dialog.spins["label_size"].value() == window.settings["label_size"] == 16
+    assert window.settings["color_BCP"] == "#123456"
+    choose("Default")
+    assert window.settings["color_BCP"] == settings.DEFAULTS["color_BCP"]
+    assert window.settings["show_RCP"] is False  # chosen in the main window
+
+    warned, answers = [], []
+    monkeypatch.setattr(gui.QMessageBox, "warning", lambda *a: warned.append(a[-1]))
+    monkeypatch.setattr(gui.QMessageBox, "question", lambda *a: answers.pop())
+    save("default")
+    save("   ")
+    assert len(warned) == 2 and set(window.presets) == {"My paper", "Poster"}
+    buttons = gui.QMessageBox.StandardButton
+    answers.append(buttons.No)
+    save("Poster")  # keeps the old one
+    assert window.presets["Poster"]["label_size"] == 30
+    choose("My paper")
+    answers.append(buttons.Yes)
+    dialog.delete_preset()
+    assert set(window.presets) == {"Poster"}
+    assert window.settings["color_BCP"] == "#123456"
+
+    window.close()
+    context.menus["Extensions/QTAIM Analyzer..."]()  # kept
+    window = context.windows[plugin.WINDOW_ID]
+    assert set(window.presets) == {"Poster"}
+    window.open_settings()
+    window.settings_dialog.apply_preset("Poster")
+    assert window.settings["label_size"] == 30
+
+
+def test_damaged_presets():
+    from qtaim_analyzer import settings
+
+    presets = {"a": {"label_size": 999, "x": 1}, "b": 3, "Default": {}, " ": {}}
+    with open(settings.SETTINGS_FILE, "w", encoding="utf-8") as handle:
+        json.dump({"presets": presets}, handle)
+    loaded = settings.load_presets()
+    assert list(loaded) == ["a"] and loaded["a"]["label_size"] == 72
+    assert set(loaded["a"]) == set(settings.PRESET_KEYS)
+    for text in ('{"presets": [1]}', "[]", "{broken"):
+        with open(settings.SETTINGS_FILE, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        assert settings.load_presets() == {}
+        assert settings.load_settings() == settings.DEFAULTS

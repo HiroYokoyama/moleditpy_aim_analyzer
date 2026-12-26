@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QProgressDialog,
@@ -149,18 +150,42 @@ def same_geometry(first, second, tolerance=0.01):
 
 
 class DrawingSettingsDialog(QDialog):
-    """Appearance of the overlay; every change is drawn and saved at once."""
+    """Appearance of the overlay; every change is drawn at once."""
 
     changed = Signal(dict)
 
-    def __init__(self, values, parent=None):
+    def __init__(self, values, presets, parent=None):
         super().__init__(parent)
         self.setWindowTitle("QTAIM Drawing Settings")
         self.values = dict(values)
+        self.presets = presets  # {name: values}, changed in place
+        self._preset = ""  # the last one chosen or saved
         self.colors, self.spins, self.checks = {}, {}, {}
         layout = QVBoxLayout(self)
+        row = QHBoxLayout()
+        layout.addLayout(row)
+        row.addWidget(QLabel("Preset:"))
+        self.preset_choice = QComboBox()
+        self.preset_choice.setPlaceholderText("Changed")
+        self.preset_choice.setToolTip("Saved values of this window")
+        self.preset_choice.activated.connect(
+            lambda _: self.apply_preset(self.preset_choice.currentText())
+        )
+        row.addWidget(self.preset_choice, 1)
+        self.save_button = QPushButton("Save As...")
+        self.save_button.clicked.connect(self.save_preset)
+        self.delete_button = QPushButton("Delete")
+        self.delete_button.clicked.connect(self.delete_preset)
+        for button in (self.save_button, self.delete_button):
+            button.setAutoDefault(False)
+            row.addWidget(button)
+        columns = QHBoxLayout()
+        layout.addLayout(columns)
+        left, right = QVBoxLayout(), QVBoxLayout()
+        columns.addLayout(left)
+        columns.addLayout(right)
 
-        form = self._group(layout, "Points and paths")
+        form = self._group(left, "Points and paths")
         for key, text in _LAYERS.items():
             self._color(form, "color_" + key, f"{text} color:")
         self._color(form, "color_selected", "Selected point color:")
@@ -170,7 +195,7 @@ class DrawingSettingsDialog(QDialog):
         self._check(form, "dash_weak", "Dashed paths for weak bonds")
         self._spin(form, "weak_rho", "Weak if ρ is below (a.u.):", 0.01, 3)
 
-        form = self._group(layout, "Molecule")
+        form = self._group(left, "Molecule")
         self._color(form, "color_atoms", "AIM model, atom color:")
         self._spin(form, "atom_radius", "AIM model, atom radius (Å):", 0.01, 3)
         self._color(form, "color_sticks", "AIM model, stick color:")
@@ -178,7 +203,11 @@ class DrawingSettingsDialog(QDialog):
         self._spin(form, "stick_opacity", "AIM model, stick opacity:", 0.05, 2)
         self._spin(form, "molecule_opacity", "Translucent, opacity:", 0.05, 2)
 
-        form = self._group(layout, "Labels")
+        form = self._group(right, "Labels")
+        self._check(form, "label_atoms", "Atom labels")
+        self.checks["label_atoms"].setToolTip(
+            "Name the atoms in the 3D view as in the tables and the 2D map"
+        )
         self._check(form, "label_BCP", "Bond critical points")
         self._check(form, "label_RCP", "Ring critical points")
         self._check(form, "label_CCP", "Cage critical points")
@@ -193,6 +222,19 @@ class DrawingSettingsDialog(QDialog):
         self._spin(form, "label_size", "Font size:", 1, 0)
         self._check(form, "label_bold", "Bold")
         self._color(form, "color_label", "Text color:")
+
+        form = self._group(right, "2D map")
+        self._color(form, "color_map_positive", "∇²ρ, positive:")
+        self._color(form, "color_map_negative", "∇²ρ, negative:")
+        self._color(form, "color_map_low", "ρ, low:")
+        self._color(form, "color_map_high", "ρ, high:")
+        self._color(form, "color_map_lines", "Contour lines:")
+        self._spin(form, "size_map_lines", "Contour line width (pt):", 0.1, 1)
+        self._spin(form, "size_map_paths", "Bond path width (pt):", 0.5, 1)
+        self._spin(form, "size_map_points", "Point size (pt):", 1, 1)
+        self._spin(form, "size_map_text", "Atom name size (pt):", 1, 0)
+        left.addStretch(1)
+        right.addStretch(1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         reset = buttons.addButton("Defaults", QDialogButtonBox.ButtonRole.ResetRole)
@@ -252,9 +294,11 @@ class DrawingSettingsDialog(QDialog):
         )
         for widget in widgets:
             widget.blockSignals(False)
+        self.show_preset()
 
     def set_value(self, key, value):
         self.values[key] = value
+        self.show_preset()
         self.changed.emit({key: value})
 
     def pick_color(self, key):
@@ -265,14 +309,63 @@ class DrawingSettingsDialog(QDialog):
 
     def reset(self):
         """Back to the defaults, except for what the main window chooses."""
-        new = {
-            key: value
-            for key, value in settings.DEFAULTS.items()
-            if not key.startswith(("show_", "map_")) and key != "molecule"
+        self.apply_preset(settings.DEFAULT_PRESET)
+
+    # -- presets ----------------------------------------------------------
+
+    def _all_presets(self):
+        names = sorted(self.presets, key=str.lower)
+        return {
+            settings.DEFAULT_PRESET: settings.preset_values({}),
+            **{name: self.presets[name] for name in names},
         }
+
+    def show_preset(self):
+        """List the presets and select the one with the current values, if any."""
+        presets, now = self._all_presets(), settings.preset_values(self.values)
+        same = [name for name, values in presets.items() if values == now]
+        name = self._preset if self._preset in same else (same or [""])[0]
+        self.preset_choice.clear()
+        self.preset_choice.addItems(list(presets))
+        self.preset_choice.setCurrentIndex(list(presets).index(name) if name else -1)
+        self.delete_button.setEnabled(name in self.presets)
+
+    def apply_preset(self, name):
+        new = self._all_presets()[name]
+        self._preset = name
         self.values.update(new)
         self.refresh()
-        self.changed.emit(new)
+        self.changed.emit(dict(new))
+
+    def save_preset(self):
+        """Keep the current values under a name the user gives."""
+        last = self._preset if self._preset in self.presets else ""
+        text, accepted = QInputDialog.getText(self, "Save Preset", "Name:", text=last)
+        if not accepted:
+            return
+        name = settings.preset_name(text)
+        if not name:
+            QMessageBox.warning(
+                self, "Save Preset",
+                f'Give a name other than "{settings.DEFAULT_PRESET}".',
+            )  # fmt: skip
+            return
+        if name in self.presets and not self._sure(f'Replace the preset "{name}"?'):
+            return
+        self.presets[name] = settings.preset_values(self.values)
+        self._preset = name
+        self.show_preset()
+
+    def delete_preset(self):
+        """Forget the selected preset; the current values stay."""
+        name = self.preset_choice.currentText()
+        if name in self.presets and self._sure(f'Delete the preset "{name}"?'):
+            del self.presets[name]
+            self.show_preset()
+
+    def _sure(self, question):
+        yes = QMessageBox.StandardButton.Yes
+        return QMessageBox.question(self, "Presets", question) == yes
 
 
 def path_mesh(paths, radius, dashed):
@@ -318,6 +411,8 @@ class AimDialog(QDialog):
         self._worker = None
         self._progress = None
         self.settings = settings.load_settings()
+        self.presets = settings.load_presets()
+        self._saved_settings = (self.settings, dict(self.presets))
         self.settings_dialog = None
         self.map_window = None
         self._deliver = None  # takes the result of the running calculation
@@ -362,7 +457,7 @@ class AimDialog(QDialog):
         shown = QHBoxLayout()
         shown.addWidget(QLabel("Show:"))
         self.checks = {}
-        for key, text in {**_LAYERS, "names": "Atom labels"}.items():
+        for key, text in _LAYERS.items():
             check = QCheckBox(text)
             check.setChecked(self.settings["show_" + key])
             check.toggled.connect(
@@ -370,9 +465,6 @@ class AimDialog(QDialog):
             )
             shown.addWidget(check)
             self.checks[key] = check
-        self.checks["names"].setToolTip(
-            "Name the atoms in the 3D view as in the tables and the 2D map"
-        )
         shown.addSpacing(12)
         shown.addWidget(QLabel("Model:"))
         self.model_choice = QComboBox()
@@ -896,13 +988,16 @@ class AimDialog(QDialog):
 
     def open_settings(self):
         if self.settings_dialog is None:
-            self.settings_dialog = DrawingSettingsDialog(self.settings, self)
+            self.settings_dialog = DrawingSettingsDialog(
+                self.settings, self.presets, self
+            )
             self.settings_dialog.changed.connect(self.change_settings)
+            self.settings_dialog.finished.connect(self.save_settings)
         self.settings_dialog.show()
         self.settings_dialog.raise_()
 
     def change_settings(self, new):
-        """Take over, save and draw the changed values."""
+        """Take over and draw the changed values."""
         self.store_settings(new)
         self.draw()
         if self.map_window is not None:
@@ -910,7 +1005,13 @@ class AimDialog(QDialog):
 
     def store_settings(self, new):
         self.settings = settings.sanitize({**self.settings, **new})
-        settings.save_settings(self.settings)
+
+    def save_settings(self, *_args):
+        """Write changed settings; called when a window closes, not on each change."""
+        now = (self.settings, dict(self.presets))
+        if now != self._saved_settings:
+            self._saved_settings = now
+            settings.save_settings(*now)
 
     # -- 3D view ----------------------------------------------------------
 
@@ -942,7 +1043,7 @@ class AimDialog(QDialog):
         if options["molecule"] == "aim":
             self.draw_model()
         self.draw_map()
-        if options["show_names"]:
+        if options["label_atoms"]:
             names = [
                 report.atom_label(self.wfn, k) for k in range(len(self.wfn.symbols))
             ]
@@ -1124,6 +1225,7 @@ class AimDialog(QDialog):
         self.timer.stop()
         if self.settings_dialog is not None:  # a change there would draw again
             self.settings_dialog.close()
+        self.save_settings()
         self._atoms_next = False
         worker, self._worker = self._worker, None
         if worker is not None:
