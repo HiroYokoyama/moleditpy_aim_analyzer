@@ -149,7 +149,7 @@ def same_geometry(first, second, tolerance=0.01):
 
 
 class DrawingSettingsDialog(QDialog):
-    """Appearance of the overlay; every change is drawn and saved at once."""
+    """Appearance of the overlay; every change is drawn at once."""
 
     changed = Signal(dict)
 
@@ -159,8 +159,13 @@ class DrawingSettingsDialog(QDialog):
         self.values = dict(values)
         self.colors, self.spins, self.checks = {}, {}, {}
         layout = QVBoxLayout(self)
+        columns = QHBoxLayout()
+        layout.addLayout(columns)
+        left, right = QVBoxLayout(), QVBoxLayout()
+        columns.addLayout(left)
+        columns.addLayout(right)
 
-        form = self._group(layout, "Points and paths")
+        form = self._group(left, "Points and paths")
         for key, text in _LAYERS.items():
             self._color(form, "color_" + key, f"{text} color:")
         self._color(form, "color_selected", "Selected point color:")
@@ -170,7 +175,7 @@ class DrawingSettingsDialog(QDialog):
         self._check(form, "dash_weak", "Dashed paths for weak bonds")
         self._spin(form, "weak_rho", "Weak if ρ is below (a.u.):", 0.01, 3)
 
-        form = self._group(layout, "Molecule")
+        form = self._group(left, "Molecule")
         self._color(form, "color_atoms", "AIM model, atom color:")
         self._spin(form, "atom_radius", "AIM model, atom radius (Å):", 0.01, 3)
         self._color(form, "color_sticks", "AIM model, stick color:")
@@ -178,7 +183,11 @@ class DrawingSettingsDialog(QDialog):
         self._spin(form, "stick_opacity", "AIM model, stick opacity:", 0.05, 2)
         self._spin(form, "molecule_opacity", "Translucent, opacity:", 0.05, 2)
 
-        form = self._group(layout, "Labels")
+        form = self._group(right, "Labels")
+        self._check(form, "label_atoms", "Atom labels")
+        self.checks["label_atoms"].setToolTip(
+            "Name the atoms in the 3D view as in the tables and the 2D map"
+        )
         self._check(form, "label_BCP", "Bond critical points")
         self._check(form, "label_RCP", "Ring critical points")
         self._check(form, "label_CCP", "Cage critical points")
@@ -193,6 +202,19 @@ class DrawingSettingsDialog(QDialog):
         self._spin(form, "label_size", "Font size:", 1, 0)
         self._check(form, "label_bold", "Bold")
         self._color(form, "color_label", "Text color:")
+
+        form = self._group(right, "2D map")
+        self._color(form, "color_map_positive", "∇²ρ, positive:")
+        self._color(form, "color_map_negative", "∇²ρ, negative:")
+        self._color(form, "color_map_low", "ρ, low:")
+        self._color(form, "color_map_high", "ρ, high:")
+        self._color(form, "color_map_lines", "Contour lines:")
+        self._spin(form, "size_map_lines", "Contour line width (pt):", 0.1, 1)
+        self._spin(form, "size_map_paths", "Bond path width (pt):", 0.5, 1)
+        self._spin(form, "size_map_points", "Point size (pt):", 1, 1)
+        self._spin(form, "size_map_text", "Atom name size (pt):", 1, 0)
+        left.addStretch(1)
+        right.addStretch(1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         reset = buttons.addButton("Defaults", QDialogButtonBox.ButtonRole.ResetRole)
@@ -318,6 +340,7 @@ class AimDialog(QDialog):
         self._worker = None
         self._progress = None
         self.settings = settings.load_settings()
+        self._saved_settings = self.settings
         self.settings_dialog = None
         self.map_window = None
         self._deliver = None  # takes the result of the running calculation
@@ -362,7 +385,7 @@ class AimDialog(QDialog):
         shown = QHBoxLayout()
         shown.addWidget(QLabel("Show:"))
         self.checks = {}
-        for key, text in {**_LAYERS, "names": "Atom labels"}.items():
+        for key, text in _LAYERS.items():
             check = QCheckBox(text)
             check.setChecked(self.settings["show_" + key])
             check.toggled.connect(
@@ -370,9 +393,6 @@ class AimDialog(QDialog):
             )
             shown.addWidget(check)
             self.checks[key] = check
-        self.checks["names"].setToolTip(
-            "Name the atoms in the 3D view as in the tables and the 2D map"
-        )
         shown.addSpacing(12)
         shown.addWidget(QLabel("Model:"))
         self.model_choice = QComboBox()
@@ -898,11 +918,12 @@ class AimDialog(QDialog):
         if self.settings_dialog is None:
             self.settings_dialog = DrawingSettingsDialog(self.settings, self)
             self.settings_dialog.changed.connect(self.change_settings)
+            self.settings_dialog.finished.connect(self.save_settings)
         self.settings_dialog.show()
         self.settings_dialog.raise_()
 
     def change_settings(self, new):
-        """Take over, save and draw the changed values."""
+        """Take over and draw the changed values."""
         self.store_settings(new)
         self.draw()
         if self.map_window is not None:
@@ -910,7 +931,12 @@ class AimDialog(QDialog):
 
     def store_settings(self, new):
         self.settings = settings.sanitize({**self.settings, **new})
-        settings.save_settings(self.settings)
+
+    def save_settings(self, *_args):
+        """Write changed settings; called when a window closes, not on each change."""
+        if self.settings != self._saved_settings:
+            self._saved_settings = self.settings
+            settings.save_settings(self.settings)
 
     # -- 3D view ----------------------------------------------------------
 
@@ -942,7 +968,7 @@ class AimDialog(QDialog):
         if options["molecule"] == "aim":
             self.draw_model()
         self.draw_map()
-        if options["show_names"]:
+        if options["label_atoms"]:
             names = [
                 report.atom_label(self.wfn, k) for k in range(len(self.wfn.symbols))
             ]
@@ -1124,6 +1150,7 @@ class AimDialog(QDialog):
         self.timer.stop()
         if self.settings_dialog is not None:  # a change there would draw again
             self.settings_dialog.close()
+        self.save_settings()
         self._atoms_next = False
         worker, self._worker = self._worker, None
         if worker is not None:
