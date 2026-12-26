@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .basins import Basins
 from .topology import CriticalPoint, Topology
 
 FORMAT = 1
@@ -20,18 +21,20 @@ class SavedMolecule:
     coords: np.ndarray  # bohr
     electrons: float
     cores: list = field(default_factory=list)
+    all_electrons: float = 0.0
 
     def missing_cores(self):
         return self.cores
 
 
-def pack(wfn, topology):
+def pack(wfn, topology, basins=None):
     """The results in types that JSON knows."""
-    return {
+    data = {
         "format": FORMAT,
         "symbols": list(wfn.symbols),
         "coords": np.round(wfn.coords, 8).tolist(),
         "electrons": float(wfn.electrons),
+        "all_electrons": float(wfn.all_electrons),
         "missing_cores": [int(k) for k in wfn.missing_cores()],
         "points": [
             {
@@ -48,6 +51,15 @@ def pack(wfn, topology):
             for p in topology.points
         ],
     }
+    if basins is not None:
+        shared = basins.delocalization
+        data["basins"] = {
+            "electrons": np.round(basins.electrons, 8).tolist(),
+            "charges": np.round(basins.charges, 8).tolist(),
+            "laplacian": np.round(basins.laplacian, 8).tolist(),
+            "delocalization": None if shared is None else np.round(shared, 6).tolist(),
+        }
+    return data
 
 
 def _numbers(value, *shape):
@@ -62,7 +74,7 @@ def _numbers(value, *shape):
 
 
 def unpack(data):
-    """(SavedMolecule, Topology) from the result of pack; ValueError if damaged."""
+    """(SavedMolecule, Topology, Basins or None); ValueError if damaged."""
     try:
         if data["format"] != FORMAT:
             raise ValueError(f"unknown format {data['format']!r}")
@@ -89,9 +101,23 @@ def unpack(data):
                 )
             )
         electrons = float(_numbers(data["electrons"]))
+        everything = float(_numbers(data.get("all_electrons", electrons)))
+        basins = None
+        if data.get("basins") is not None:
+            saved = data["basins"]
+            count = len(symbols) + sum(p.kind == "NCP" for p in points)
+            shared = saved["delocalization"]
+            basins = Basins(
+                *(
+                    _numbers(saved[k], count)
+                    for k in ("electrons", "charges", "laplacian")
+                ),
+                None if shared is None else _numbers(shared, count, count),
+            )
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError(f"damaged results: {exc}") from exc
     return (
-        SavedMolecule(symbols, coords, electrons, cores),
+        SavedMolecule(symbols, coords, electrons, cores, everything),
         Topology(points, len(symbols)),
+        basins,
     )

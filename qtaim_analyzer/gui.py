@@ -28,10 +28,12 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
 )
 
 from . import project, report, settings
+from .basins import integrate
 from .topology import analyze
 from .wavefunction import BOHR_TO_ANGSTROM, WfnError, read_wfn
 
@@ -294,6 +296,7 @@ class AimDialog(QDialog):
         self.context = context
         self.wfn = None
         self.topology = None
+        self.basins = None
         self.path = ""
         self._worker = None
         self._progress = None
@@ -317,6 +320,13 @@ class AimDialog(QDialog):
         self.calculate_button.clicked.connect(self.calculate)
         top.addWidget(self.open_button)
         top.addWidget(self.calculate_button)
+        self.basin_button = QPushButton("Integrate Atoms")
+        self.basin_button.setToolTip(
+            "Charges and shared electrons of the atoms, from their basins"
+        )
+        self.basin_button.setEnabled(False)
+        self.basin_button.clicked.connect(self.integrate)
+        top.addWidget(self.basin_button)
         top.addWidget(self.file_label, 1)
         layout.addLayout(top)
 
@@ -352,16 +362,12 @@ class AimDialog(QDialog):
         shown.addWidget(self.redraw_button)
         layout.addLayout(shown)
 
-        self.table = QTableWidget(0, len(report.COLUMNS))
-        self.table.setHorizontalHeaderLabels(report.COLUMNS)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.ResizeToContents
-        )
+        self.tabs = QTabWidget()
+        self.table = self._add_table("Critical Points", report.COLUMNS)
         self.table.itemSelectionChanged.connect(self.draw_selected)
-        layout.addWidget(self.table, 1)
+        self.atom_table = self._add_table("Atoms", report.ATOM_COLUMNS)
+        self.pair_table = self._add_table("Shared Electrons", report.PAIR_COLUMNS)
+        layout.addWidget(self.tabs, 1)
 
         self.status = QLabel("")
         self.status.setWordWrap(True)
@@ -388,12 +394,38 @@ class AimDialog(QDialog):
         self.timer.setInterval(_POLL_MS)
         self.timer.timeout.connect(self.follow_host)
 
+    def _add_table(self, title, columns):
+        table = QTableWidget(0, len(columns))
+        table.setHorizontalHeaderLabels(columns)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.tabs.addTab(table, title)
+        return table
+
+    @staticmethod
+    def _fill(table, rows):
+        table.setRowCount(len(rows))
+        for r, cells in enumerate(rows):
+            for c, text in enumerate(cells):
+                table.setItem(r, c, QTableWidgetItem(text))
+
+    def _forget_results(self):
+        self.topology = self.basins = None
+        for table in (self.table, self.atom_table, self.pair_table):
+            table.setRowCount(0)
+        self.export_button.setEnabled(False)
+        self.basin_button.setEnabled(False)
+
     # -- loading ----------------------------------------------------------
 
     def choose_file(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "Open Wavefunction File", os.path.dirname(self.path),
-            "Wavefunction files (*.wfn);;All files (*)",
+            "Wavefunction files (*.wfn *.wfx);;All files (*)",
         )  # fmt: skip
         if path:
             self.load_file(path)
@@ -406,7 +438,7 @@ class AimDialog(QDialog):
             return {}
         state = {"wfn": os.path.abspath(self.path)}
         if self.topology is not None:
-            state["results"] = project.pack(self.wfn, self.topology)
+            state["results"] = project.pack(self.wfn, self.topology, self.basins)
         return state
 
     def restore(self, path, results):
@@ -414,12 +446,12 @@ class AimDialog(QDialog):
         expected = self.context.current_molecule
         if results is not None:
             try:
-                molecule, topology = project.unpack(results)
+                molecule, topology, basins = project.unpack(results)
             except ValueError as exc:
                 _LOG.warning("QTAIM Analyzer: the saved results are unusable: %s", exc)
             else:
                 if self.take(molecule, path, expected):
-                    self.show_result(topology)
+                    self.show_result(topology, basins)
                 return
         self.load_file(path, expected)
 
@@ -459,9 +491,8 @@ class AimDialog(QDialog):
             return False
         self.close_map()
         self.clear_overlay()
-        self.wfn, self.path, self.topology = wfn, path, None
-        self.table.setRowCount(0)
-        self.export_button.setEnabled(False)
+        self.wfn, self.path = wfn, path
+        self._forget_results()
         self.calculate_button.setEnabled(True)
         self.map_button.setEnabled(True)
         self.file_label.setText(
@@ -529,6 +560,19 @@ class AimDialog(QDialog):
         if wfn is not None:
             self.start(wfn, lambda report: analyze(wfn, report), self.take_result, self)
 
+    def integrate(self):
+        """Integrate the basins of the atoms."""
+        wfn = self.wavefunction() if self._worker is None else None
+        if wfn is None or self.topology is None:
+            return
+        maxima = [p.position for p in self.topology.of_kind("NCP")]
+        self.start(
+            wfn,
+            lambda report: integrate(wfn, maxima, progress=report),
+            self.take_basins,
+            self,
+        )
+
     def start(self, wfn, work, deliver, window):
         """Run *work* off the UI thread, then give its result to *deliver*.
 
@@ -538,6 +582,7 @@ class AimDialog(QDialog):
             return
         self.open_button.setEnabled(False)
         self.calculate_button.setEnabled(False)
+        self.basin_button.setEnabled(False)
         self._deliver = deliver
         self._worker = AnalysisWorker(wfn, work, self)
         self._progress = QProgressDialog("", "Cancel", 0, 100, window)
@@ -587,6 +632,7 @@ class AimDialog(QDialog):
         self._worker = None
         self.open_button.setEnabled(True)
         self.calculate_button.setEnabled(self.wfn is not None)
+        self.basin_button.setEnabled(self.topology is not None)
 
     def show_failure(self, message):
         self._close_progress()
@@ -602,13 +648,22 @@ class AimDialog(QDialog):
         self.show_result(topology)
         self.context.mark_project_modified()
 
-    def show_result(self, topology):
-        self.topology = topology
-        self.table.setRowCount(len(topology.points))
-        for r, point in enumerate(topology.points):
-            for c, text in enumerate(report.row(self.wfn, point)):
-                self.table.setItem(r, c, QTableWidgetItem(text))
+    def take_basins(self, basins):
+        """Show the result of an integration."""
+        self.show_result(self.topology, basins)
+        self.tabs.setCurrentWidget(self.atom_table)
+        self.context.mark_project_modified()
+
+    def show_result(self, topology, basins=None):
+        self._forget_results()
+        self.topology, self.basins = topology, basins
+        self._fill(self.table, [report.row(self.wfn, p) for p in topology.points])
         text = report.summary(self.wfn, topology)
+        if basins is not None:
+            self._fill(self.atom_table, report.atom_rows(self.wfn, basins))
+            self._fill(self.pair_table, report.pair_rows(self.wfn, topology, basins))
+            text += "\n" + report.basin_summary(basins, self.wfn.all_electrons)
+        self.basin_button.setEnabled(self._worker is None)
         cores = self.wfn.missing_cores()
         if cores:
             names = ", ".join(report.atom_label(self.wfn, k) for k in cores)
@@ -623,15 +678,27 @@ class AimDialog(QDialog):
             self.map_window.draw()
 
     def export_csv(self):
-        start = os.path.splitext(self.path)[0] + "_qtaim.csv"
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export Critical Points", start, "CSV files (*.csv)"
-        )
+        """Write the table that is shown."""
+        table = self.tabs.currentWidget()
+        if table is self.table:
+            name, text = "qtaim", report.to_csv(self.wfn, self.topology)
+        elif self.basins is None:
+            self.status.setText("Press Integrate Atoms to fill this table first.")
+            return
+        elif table is self.atom_table:
+            rows = report.atom_rows(self.wfn, self.basins)
+            name, text = "atoms", report.table_csv(report.ATOM_COLUMNS, rows)
+        else:
+            rows = report.pair_rows(self.wfn, self.topology, self.basins)
+            name, text = "shared", report.table_csv(report.PAIR_COLUMNS, rows)
+        title = "Export " + self.tabs.tabText(self.tabs.currentIndex())
+        start = f"{os.path.splitext(self.path)[0]}_{name}.csv"
+        path, _ = QFileDialog.getSaveFileName(self, title, start, "CSV files (*.csv)")
         if not path:
             return
         try:
             with open(path, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(report.to_csv(self.wfn, self.topology))
+                handle.write(text)
         except OSError as exc:
             _LOG.warning("QTAIM Analyzer: writing %s failed: %s", path, exc)
             QMessageBox.critical(
@@ -792,12 +859,11 @@ class AimDialog(QDialog):
             self.timer.stop()
             self._molecule_actors = {}
             self.close_map()
-            self.wfn, self.topology, self._molecule = None, None, None
+            self.wfn, self._molecule = None, None
+            self._forget_results()
             self.calculate_button.setEnabled(False)
             self.map_button.setEnabled(False)
             self.clear_overlay()
-            self.table.setRowCount(0)
-            self.export_button.setEnabled(False)
             self.status.setText(
                 "The 3D view shows another molecule now. Open the file again to "
                 "see its critical points."

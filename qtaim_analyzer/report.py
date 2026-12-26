@@ -5,12 +5,78 @@ from __future__ import annotations
 import csv
 import io
 
+import numpy as np
+
 from .wavefunction import BOHR_TO_ANGSTROM
 
 COLUMNS = [
     "CP", "Atoms", "rho", "Laplacian", "Ellipticity", "G", "V", "H", "|V|/G",
     "Path / A",
 ]  # fmt: skip
+
+
+ATOM_COLUMNS = ["Atom", "Electrons", "Charge", "Localization", "Integral of Laplacian"]
+PAIR_COLUMNS = ["Atom 1", "Atom 2", "Delocalization", "Distance / A"]
+#: Pairs that share fewer electrons are not listed.
+SMALLEST_PAIR = 0.01
+
+
+def atom_rows(wfn, basins):
+    """The cells of the table of atoms."""
+    localization = basins.localization
+    return [
+        [
+            atom_label(wfn, a),
+            f"{basins.electrons[a]:.4f}",
+            f"{basins.charges[a]:+.4f}",
+            "" if localization is None else f"{localization[a]:.4f}",
+            f"{basins.laplacian[a]:.4f}",
+        ]
+        for a in range(len(basins.electrons))
+    ]
+
+
+def pair_rows(wfn, topology, basins):
+    """The cells of the table of atom pairs, the strongest first."""
+    shared = basins.delocalization
+    if shared is None:
+        return []
+    maxima = [p.position for p in topology.of_kind("NCP")]
+    at = np.vstack([wfn.coords, *(np.reshape(m, (1, 3)) for m in maxima)])
+    pairs = [
+        (shared[a, b], a, b)
+        for a in range(len(shared))
+        for b in range(a + 1, len(shared))
+        if shared[a, b] >= SMALLEST_PAIR
+    ]
+    return [
+        [
+            atom_label(wfn, a),
+            atom_label(wfn, b),
+            f"{value:.4f}",
+            f"{np.linalg.norm(at[a] - at[b]) * BOHR_TO_ANGSTROM:.4f}",
+        ]
+        for value, a, b in sorted(pairs, key=lambda pair: -pair[0])
+    ]
+
+
+def basin_summary(basins, expected):
+    """How well the basins add up to the *expected* number of electrons."""
+    text = (
+        f"Atoms: {basins.electrons.sum():.4f} of {expected:.4f} electrons found; "
+        "the difference shows the accuracy of the integration."
+    )
+    if basins.delocalization is None:
+        text += " The file does not tell the spins, so electron sharing is not given."
+    return text
+
+
+def table_csv(columns, rows):
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(columns)
+    writer.writerows(rows)
+    return out.getvalue()
 
 
 def atom_label(wfn, index):
