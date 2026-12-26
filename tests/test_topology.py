@@ -1,3 +1,4 @@
+import csv
 import os
 
 import numpy as np
@@ -33,6 +34,42 @@ def test_known_topologies(name, counts):
     for point in topology.points:
         assert np.linalg.norm(wfn.gradient(point.position)[1]) < 1e-7
     assert all(len(p.atoms) == 2 for p in topology.of_kind("BCP"))
+
+
+def reference_points():
+    systems = {}
+    with open(os.path.join(FOLDER, "critical_points.csv"), encoding="utf-8") as handle:
+        for line in csv.DictReader(handle):
+            systems.setdefault(line["system"], []).append(line)
+    return systems
+
+
+@pytest.mark.parametrize("name, expected", reference_points().items())
+def test_values_of_every_critical_point(name, expected):
+    """Values noted by tools/make_reference_points.py; the order may differ."""
+    points = list(analyze(load(name)).points)
+    assert len(points) == len(expected)
+    for line in expected:
+        position = np.array([float(line[axis]) for axis in "xyz"])
+        point = min(points, key=lambda p: np.linalg.norm(p.position - position))
+        points.remove(point)
+        assert np.abs(point.position - position).max() < 1e-5
+        assert point.kind == line["kind"]
+        assert "-".join(str(a + 1) for a in sorted(point.atoms)) == line["atoms"]
+        for key, tolerance in (
+            ("rho", 1e-7),
+            ("laplacian", 1e-5),
+            ("ellipticity", 1e-5),
+            ("kinetic", 1e-6),
+            ("potential", 1e-5),
+            ("energy", 1e-5),
+            ("path_length", 1e-3),
+        ):
+            value = getattr(point, key)
+            if line[key] == "":
+                assert value is None
+            else:
+                assert value == pytest.approx(float(line[key]), abs=tolerance), key
 
 
 def test_symmetric_points():
