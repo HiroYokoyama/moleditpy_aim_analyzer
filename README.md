@@ -49,8 +49,8 @@ draws them with the bond paths in the 3D view of the main window.
 5. The charges and shared electrons of the atoms are off at first, because they take longer. They
    can be added later. What is calculated already is grayed out until a file is opened again.
 
-**Change Model** switches the molecule between the AIM model (small atoms, thin sticks), the
-normal view, a translucent one and none. This and the drawing settings are kept for later
+**Model** shows the molecule as the AIM model (small atoms, thin sticks), as usual, translucent
+or not at all. This and the drawing settings are kept for later
 sessions.
 
 | Column | Meaning (atomic units, path length in Å) |
@@ -69,7 +69,7 @@ relation. If they do not, some are missing.
 
 **Atomic charges and shared electrons** divides the molecule into atomic basins, bounded by the
 surfaces that no gradient path of ρ crosses, and integrates over each. Water takes a few seconds
-and benzene about 20 s; the time grows with the size of the molecule.
+and benzene about 12 s; the time grows with the size of the molecule.
 
 | Column | Meaning |
 | :--- | :--- |

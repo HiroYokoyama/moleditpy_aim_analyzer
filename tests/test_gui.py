@@ -210,7 +210,7 @@ def test_damaged_settings_fall_back_to_defaults():
     assert settings.load_settings() == settings.DEFAULTS
 
 
-def test_change_model_survives_host_redraw(context, qapp):
+def test_model_survives_host_redraw(context, qapp):
     window = open_and_wait(context, qapp, "h2o_631gd.wfn")
     actors = context.plotter.actors
 
@@ -218,23 +218,31 @@ def test_change_model_survives_host_redraw(context, qapp):
         atoms = actors["atoms"]
         return bool(atoms.GetVisibility()), atoms.GetProperty().GetOpacity()
 
-    assert window.model_label.text() == "AIM model"
+    choice = window.model_choice
+    names = [choice.itemText(k) for k in range(choice.count())]
+    assert names == ["AIM model", "Normal", "Translucent", "Hidden"]
+    assert choice.currentText() == "AIM model"
     assert look()[0] is False and {"aim_atoms", "aim_sticks"} <= set(actors)
-    window.model_button.click()
+    choice.setCurrentText("Normal")
     assert look() == (True, 1.0) and "aim_atoms" not in actors
-    window.model_button.click()
-    assert window.model_label.text() == "Translucent" and look() == (True, 0.25)
+    choice.setCurrentText("Translucent")
+    assert look() == (True, 0.25)
     context.draw_molecule_3d(None)  # the host redraws: new actor, overlay gone
     assert look() == (True, 1.0) and "aim_BCP" not in actors
     window.follow_host()  # what the timer calls
     assert look() == (True, 0.25) and "aim_BCP" in actors
-    window.model_button.click()
+    choice.setCurrentText("Hidden")
     assert look()[0] is False and "aim_BCP" in actors
-    window.model_button.click()
+    assert "aim_atoms" not in actors
+    choice.setCurrentText("AIM model")
     assert "aim_atoms" in actors
     assert window.timer.isActive()
+    choice.setCurrentText("Translucent")
     window.close()
     assert look() == (True, 1.0) and not window.timer.isActive()
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
+    again = context.windows[plugin.WINDOW_ID]
+    assert again.model_choice.currentText() == "Translucent" and look() == (True, 0.25)
 
 
 def test_another_molecule_ends_the_overlay(context, qapp):

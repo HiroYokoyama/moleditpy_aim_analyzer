@@ -264,9 +264,14 @@ class Wavefunction:
 
         value = monomial(power, np.arange(len(used)))
         slope = value * (-2 * alpha)
+        # x - X is the same for all primitives of an atom, so one product serves all axes.
+        atoms = [np.flatnonzero(center == c) for c in np.unique(center)]
+        slopes = [(center[own[0]], slope[:, own] @ matrix[own]) for own in atoms]
         first = []
         for axis in range(3):
-            total = (slope * delta[:, center, axis]) @ matrix
+            total = np.zeros((len(points), matrix.shape[1]))
+            for atom, product in slopes:
+                total += product * delta[:, atom, axis, None]
             rows = np.flatnonzero(power[:, axis] > 0)
             if len(rows):
                 lower = power[rows].copy()
@@ -278,7 +283,10 @@ class Wavefunction:
         if not curved:
             return value @ matrix, first, None
         degree = 2 * power.sum(axis=1) + 3
-        curve = (slope * (degree - 2 * alpha * square[:, center])) @ matrix
+        curve = slope @ (matrix * degree[:, None])
+        for own in atoms:
+            product = slope[:, own] @ (matrix[own] * (-2 * alpha[own, None]))
+            curve += product * square[:, center[own[0]], None]
         for axis in range(3):
             n = power[:, axis]
             rows = np.flatnonzero(n > 1)

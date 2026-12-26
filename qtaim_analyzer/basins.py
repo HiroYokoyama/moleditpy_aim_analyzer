@@ -8,6 +8,8 @@ quantities are evaluated directly. No Qt here; atomic units throughout.
 
 from __future__ import annotations
 
+import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
@@ -24,6 +26,8 @@ _NEAR = (0.8, 1.2)
 _COARSE_STEP = 0.25  # where only the interval with the surface is looked for
 _MAX_STEPS = 400
 _HALVINGS = 7
+_TOGETHER = 2000  # points handled by one thread at a time
+_THREADS = min(4, os.cpu_count() or 1)  # more were slower
 _RAYS = 600  # from each maximum
 _GAUSSIAN_CUTOFF = 36.0
 _MAX_POINTS = 40_000_000
@@ -41,6 +45,26 @@ class Basins:
     @property
     def localization(self):
         return None if self.delocalization is None else np.diag(self.delocalization)
+
+
+def _in_threads(function, items, report=lambda done: None):
+    """[function(item) for item in items], calculated side by side.
+
+    NumPy releases the interpreter lock while it calculates. *report* gets the finished
+    fraction, in the calling thread. The first error, or the end of the calculation that
+    the function raises, is raised here once the calls under way have ended.
+    """
+    with ThreadPoolExecutor(_THREADS) as pool:
+        calls = [pool.submit(function, item) for item in items]
+        try:
+            out = []
+            for call in calls:
+                report(len(out) / len(calls))
+                out.append(call.result())
+            return out
+        finally:
+            for call in calls:
+                call.cancel()
 
 
 class _Grid:
@@ -113,7 +137,7 @@ def _directions(count):
 class _Field:
     """The density and its gradient, interpolated from the uniform grid."""
 
-    def __init__(self, grid, report):
+    def __init__(self, grid, report, check):
         occ = grid.wfn.occupations
         n = grid.shape[0]
         self.low = np.array([a[0] for a in grid.axes])
@@ -121,8 +145,9 @@ class _Field:
         self.spacing = grid.spacing
         values = np.empty((*grid.shape, 3), dtype=np.float32)
         rho = np.empty(grid.shape, dtype=np.float32)
-        for i in range(n):
-            report("Calculating the density...", i / n)
+
+        def fill(i):
+            check()
             phi, *first = grid.plane(i)
             weighted = phi * occ[:, None, None]
             core, *core_first = grid.core_plane(i)
@@ -130,13 +155,19 @@ class _Field:
             for k in range(3):
                 change = 2 * np.einsum("iyz,iyz->yz", weighted, first[k])
                 values[i, :, :, k] = change + core_first[k]
+
+        _in_threads(
+            fill, range(n), lambda done: report("Calculating the density...", done)
+        )
         self.wfn = grid.wfn
         self.near = np.where(grid.wfn.charges > 1, _NEAR[1], _NEAR[0])
-        self.values = values.reshape(-1, 3)
+        # Four neighbours along z, three numbers each, lie together in memory.
+        self.runs = np.lib.stride_tricks.sliding_window_view(values.ravel(), 12)
         self.rho = rho.ravel()
         self.strides = np.array([grid.shape[1] * grid.shape[2], grid.shape[2], 1])
-        near = np.stack(np.meshgrid(*[np.arange(-1, 3)] * 3, indexing="ij"), axis=-1)
-        self.offsets = near.reshape(-1, 3) @ self.strides
+        near = np.arange(-1, 3)
+        rows = near[:, None] * self.strides[0] + near * self.strides[1]
+        self.offsets = rows.ravel() - 1  # where the 16 runs around a point start
 
     def _cells(self, points):
         at = (points - self.low) / self.spacing
@@ -170,9 +201,10 @@ class _Field:
         w = np.stack(  # Lagrange polynomials for the nodes -1, 0, 1, 2
             [-t * b * c / 6, a * b * c / 2, -a * t * c / 2, a * t * b / 6], axis=2
         )
-        weights = w[:, 0, :, None, None] * w[:, 1, None, :, None] * w[:, 2, None, None]
-        nodes = self.values[index[:, None] + self.offsets]
-        return np.matmul(weights.reshape(len(t), 1, -1), nodes)[:, 0]
+        weights = (w[:, 0, :, None] * w[:, 1, None, :]).reshape(len(t), 1, 16)
+        runs = self.runs[3 * (index[:, None] + self.offsets)]
+        along_z = np.matmul(weights, runs).reshape(len(t), 4, 3)
+        return np.matmul(w[:, 2, None], along_z)[:, 0]
 
 
 def _capture_radii(wfn, centers, unit):
@@ -230,19 +262,16 @@ def _owner(field, points, centers, radii, check, step=_STEP):
     return owner
 
 
-def _surfaces(field, centers, radii, unit, report):
+def _surfaces(field, centers, radii, unit, report, check):
     """For each maximum and ray, the radii at which the ray enters or leaves the basin."""
-    owned = []  # maximum, ray, two radii between which the owner changes, first is own
-    for a, center in enumerate(centers):
-        done = 0.5 * a / len(centers)
+    text = "Finding the surfaces of the atoms..."
 
-        def check(done=done):
-            report("Finding the surfaces of the atoms...", done)
-
+    def search(a):
+        """Rays, two radii between which the owner changes, and whether the first is a's."""
         trial = np.concatenate(
             [np.arange(radii[a], 4.0, 0.25), np.arange(4.0, _REACH + 0.1, 0.5)]
         )
-        points = center + trial[:, None, None] * unit[None]
+        points = centers[a] + trial[:, None, None] * unit[None]
         rho = field.density(points.reshape(-1, 3)).reshape(len(trial), -1)
         dense = rho > _MIN_DENSITY
         mine = np.ones(dense.shape, dtype=bool)
@@ -255,23 +284,28 @@ def _surfaces(field, centers, radii, unit, report):
         for k in range(1, len(trial)):
             mine[k] = np.where(dense[k], mine[k], mine[k - 1])
         row, ray = np.nonzero(mine[1:] != mine[:-1])
-        owned.append(
-            (np.full(len(ray), a), ray, trial[row], trial[row + 1], mine[row, ray])
-        )
+        return np.full(len(ray), a), ray, trial[row], trial[row + 1], mine[row, ray]
+
+    found = _in_threads(
+        search, range(len(centers)), lambda done: report(text, 0.5 * done)
+    )
     # The intervals of all maxima are halved together, in fewer and larger steps.
-    a, ray, low, high, first = (np.concatenate(x) for x in zip(*owned))
-    for k in range(_HALVINGS):
-        done = 0.5 + 0.5 * k / _HALVINGS
+    a, ray, low, high, first = (np.concatenate(x) for x in zip(*found))
 
-        def check(done=done):
-            report("Finding the surfaces of the atoms...", done)
+    def halve(part):
+        below, above, own = low[part], high[part], a[part]
+        for _ in range(_HALVINGS):
+            middle = 0.5 * (below + above)
+            at = centers[own] + middle[:, None] * unit[ray[part]]
+            same = (_owner(field, at, centers, radii, check) == own) == first[part]
+            below = np.where(same, middle, below)
+            above = np.where(same, above, middle)
+        return 0.5 * (below + above)
 
-        middle = 0.5 * (low + high)
-        at = centers[a] + middle[:, None] * unit[ray]
-        same = (_owner(field, at, centers, radii, check) == a) == first
-        low, high = np.where(same, middle, low), np.where(same, high, middle)
+    parts = [slice(k, k + _TOGETHER) for k in range(0, len(a), _TOGETHER)]
+    ends = _in_threads(halve, parts, lambda done: report(text, 0.5 + 0.5 * done))
     crossings = [[[] for _ in unit] for _ in centers]
-    for number, k, r in zip(a, ray, 0.5 * (low + high)):
+    for number, k, r in zip(a, ray, np.concatenate([[], *ends])):
         crossings[number][k].append(r)
     return [[sorted(c) for c in rows] for rows in crossings]
 
@@ -335,7 +369,7 @@ def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
         if progress is not None:
             progress(text, fraction)
 
-    field = _Field(_Grid(wfn, _SPACING), report)
+    field = _Field(_Grid(wfn, _SPACING), report, check)
     n_nuclei, n_orb = len(wfn.coords), len(wfn.occupations)
     centers = np.vstack([wfn.coords, *(np.reshape(m, (1, 3)) for m in maxima)])
     real = np.concatenate([wfn.charges > 0, np.ones(len(maxima), dtype=bool)])
@@ -345,7 +379,7 @@ def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
     overlap = np.zeros((len(centers), n_orb, n_orb))
 
     unit = _directions(rays)
-    crossings = _surfaces(field, centers[where], radii, unit, report)
+    crossings = _surfaces(field, centers[where], radii, unit, report, check)
     for number, a in enumerate(where):
         text = f"Integrating basin {number + 1} of {len(where)}..."
         report(text, number / len(where))
@@ -353,14 +387,18 @@ def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
         points = centers[a] + r[:, None] * unit[ray]
         weight = weight * 4 * np.pi / rays
         laplacian[a] += _core_flux(wfn, a)
-        for k in range(0, len(points), 5000):
-            report(text, (number + k / len(points)) / len(where))
-            part = slice(k, k + 5000)
+
+        def share(part, a=a, points=points, r=r, weight=weight):
             density, second, phi = wfn.values(points[part])
-            electrons[a] += weight[part] @ density
             second = second + _core_laplacian(wfn, a, points[part], r[part])
-            laplacian[a] += weight[part] @ second
-            overlap[a] += (phi * weight[part, None]).T @ phi
+            w = weight[part]
+            return w @ density, w @ second, (phi * w[:, None]).T @ phi
+
+        parts = [slice(k, k + _TOGETHER) for k in range(0, len(points), _TOGETHER)]
+        for one, two, three in _in_threads(share, parts):
+            electrons[a] += one
+            laplacian[a] += two
+            overlap[a] += three
     nuclear = np.zeros(len(centers))
     nuclear[:n_nuclei] = wfn.charges
     cores = wfn.core_coefficients * (np.pi / wfn.core_exponents) ** 1.5
