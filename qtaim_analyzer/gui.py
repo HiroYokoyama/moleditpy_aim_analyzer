@@ -52,6 +52,15 @@ _PROGRESS_AFTER_MS = 400  # shorter searches show no progress window
 _DASH = 0.12  # angstrom
 
 
+def dropped_file(event):
+    """The first wavefunction file of a drag, or None."""
+    for url in event.mimeData().urls():
+        path = url.toLocalFile()
+        if path.lower().endswith((".wfn", ".wfx")) and os.path.isfile(path):
+            return path
+    return None
+
+
 class SearchCancelled(Exception):
     """Raised inside the search to end it."""
 
@@ -308,11 +317,13 @@ class AimDialog(QDialog):
         self._molecule = None
         self._molecule_actors = {}  # name: (actor, its own opacity)
         self.setWindowTitle("QTAIM Analyzer")
+        self.setAcceptDrops(True)
         self.resize(860, 480)
 
         layout = QVBoxLayout(self)
         top = QHBoxLayout()
         self.open_button = QPushButton("Open WFN/WFX File...")
+        self.open_button.setToolTip("Or drop the file on this window")
         self.open_button.clicked.connect(self.choose_file)
         self.file_label = QLabel("No file loaded. All values are in atomic units.")
         self.calculate_button = QPushButton("Calculate")
@@ -351,16 +362,15 @@ class AimDialog(QDialog):
             shown.addWidget(check)
             self.checks[key] = check
         shown.addSpacing(12)
-        self.model_button = QPushButton("Change Model")
-        self.model_button.setToolTip(
-            "Switch between the AIM model, the normal and a translucent molecule, "
-            "and none"
-        )
-        self.model_button.clicked.connect(self.change_model)
-        self.model_label = QLabel()
-        shown.addWidget(self.model_button)
-        shown.addWidget(self.model_label)
-        self._show_mode()
+        shown.addWidget(QLabel("Model:"))
+        self.model_choice = QComboBox()
+        self.model_choice.setToolTip("How the 3D view shows the molecule")
+        for key, text in settings.MOLECULE_MODES.items():
+            self.model_choice.addItem(text, key)
+        now = self.model_choice.findData(self.settings["molecule"])
+        self.model_choice.setCurrentIndex(now)
+        self.model_choice.currentIndexChanged.connect(self.change_model)
+        shown.addWidget(self.model_choice)
         shown.addStretch(1)
         self.settings_button = QPushButton("Drawing Settings...")
         self.settings_button.clicked.connect(self.open_settings)
@@ -453,6 +463,32 @@ class AimDialog(QDialog):
         )  # fmt: skip
         if path:
             self.load_file(path)
+
+    def dragEnterEvent(self, event):
+        """Take a wavefunction file, always as a copy.
+
+        Accepting a proposed move would make the file manager delete the original.
+        """
+        copy = Qt.DropAction.CopyAction
+        if (
+            self._worker is None
+            and event.possibleActions() & copy
+            and dropped_file(event)
+        ):
+            event.setDropAction(copy)
+            event.accept()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        self.dragEnterEvent(event)
+        if event.isAccepted():
+            path = dropped_file(event)
+            # Later, because a message would freeze the file manager until it is closed.
+            QTimer.singleShot(0, self, lambda: self.load_file(path))
 
     def state_for_project(self):
         """The file and the results, if their molecule is the one shown."""
@@ -917,14 +953,8 @@ class AimDialog(QDialog):
             _LOG.warning("QTAIM Analyzer: following the 3D view failed: %s", exc)
 
     def change_model(self):
-        """Switch to the next way of showing the molecule."""
-        modes = list(settings.MOLECULE_MODES)
-        now = modes.index(self.settings["molecule"])
-        self.change_settings({"molecule": modes[(now + 1) % len(modes)]})
-        self._show_mode()
-
-    def _show_mode(self):
-        self.model_label.setText(settings.MOLECULE_MODES[self.settings["molecule"]])
+        """Show the molecule in the chosen way."""
+        self.change_settings({"molecule": self.model_choice.currentData()})
 
     def draw_labels(self):
         """Label the points of the kinds chosen in the settings, if they are shown."""

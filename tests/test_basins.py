@@ -5,7 +5,7 @@ import os
 import numpy as np
 import pytest
 
-from qtaim_analyzer import project, report
+from qtaim_analyzer import basins, project, report
 from qtaim_analyzer.basins import integrate
 from qtaim_analyzer.topology import analyze
 from qtaim_analyzer.wavefunction import WfnError, parse_wfx, read_wfn
@@ -199,3 +199,30 @@ def test_open_shell_of_gaussian():
     basins = integrate(one, rays=300)
     assert basins.electrons.sum() == pytest.approx(9, abs=5e-3)
     np.testing.assert_allclose(basins.charges[1:], basins.charges[1], atol=2e-3)
+
+
+def test_threads(monkeypatch):
+    """Their number changes nothing, and an error or a cancellation gets out of them."""
+    wfn = load("h2o_631gd.wfn")
+    seen = []
+    several = integrate(wfn, rays=60, progress=lambda text, part: seen.append(part))
+    assert all(0 <= part <= 1 for part in seen)
+    monkeypatch.setattr(basins, "_THREADS", 1)
+    single = integrate(wfn, rays=60)
+    np.testing.assert_allclose(several.charges, single.charges, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(
+        several.delocalization, single.delocalization, atol=1e-12
+    )
+
+    monkeypatch.setattr(basins, "_THREADS", 4)
+    for allowed in (5, 60, 300, 600):
+        calls = []
+
+        def stop(calls=calls, allowed=allowed):
+            calls.append(1)
+            if len(calls) > allowed:
+                raise KeyError("cancelled")
+
+        wfn.before_chunk = stop
+        with pytest.raises(KeyError):
+            integrate(wfn, rays=60)

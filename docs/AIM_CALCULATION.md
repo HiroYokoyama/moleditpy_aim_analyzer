@@ -145,6 +145,10 @@ lattice. On each ray it finds the radii where the owner of the points changes:
 3. Each part of a ray has Gauss–Legendre points, starting anew at 0.04, 0.3, 1.2 and 3 bohr. Rays
    end at 9 bohr.
 
+The planes of the grid, the atoms and the pieces of a basin are independent of each other, so up to
+four threads calculate them side by side (`_in_threads`). The results do not depend on the number
+of threads. More threads were slower.
+
 The gradient on the paths is interpolated from a 0.15 bohr grid, except within 1.2 bohr of a
 nucleus (0.8 for hydrogen). There the interpolation is too coarse; using it moved the charge of
 oxygen in water by 0.003. The integrand itself is never interpolated.
