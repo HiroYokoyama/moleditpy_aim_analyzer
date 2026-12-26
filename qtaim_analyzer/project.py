@@ -36,6 +36,7 @@ def pack(wfn, topology, basins=None):
         "electrons": float(wfn.electrons),
         "all_electrons": float(wfn.all_electrons),
         "missing_cores": [int(k) for k in wfn.missing_cores()],
+        "n_nuclei": int(topology.n_nuclei),
         "points": [
             {
                 "kind": p.kind,
@@ -83,6 +84,9 @@ def unpack(data):
         cores = [int(k) for k in data["missing_cores"]]
         if not symbols or any(not 0 <= k < len(symbols) for k in cores):
             raise ValueError("unexpected atoms")
+        n_nuclei = int(data.get("n_nuclei", len(symbols)))  # without the ghost atoms
+        if not 0 < n_nuclei <= len(symbols):
+            raise ValueError("unexpected atoms")
         points = []
         for item in data["points"]:
             if item["kind"] not in _KINDS:
@@ -114,10 +118,10 @@ def unpack(data):
                 ),
                 None if shared is None else _numbers(shared, count, count),
             )
-    except (KeyError, TypeError, AttributeError) as exc:
+    except (KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError(f"damaged results: {exc}") from exc
     return (
         SavedMolecule(symbols, coords, electrons, cores, everything),
-        Topology(points, len(symbols)),
+        Topology(points, n_nuclei),
         basins,
     )

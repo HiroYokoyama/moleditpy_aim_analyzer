@@ -142,3 +142,60 @@ def test_tables_and_project(water):
     data["basins"] = {"electrons": [1.0]}
     with pytest.raises(ValueError):
         project.unpack(data)
+
+
+def test_small_effective_charges_lack_cores():
+    wfn = load("gaussian_hi_ecp.wfx")
+    wfn.symbols[1], wfn.charges[1] = "Na", 1.0
+    assert wfn.missing_cores() == []  # the file gives the core density
+    wfn.core_centers = wfn.core_centers[:0]
+    wfn.core_exponents = wfn.core_exponents[:0]
+    wfn.core_coefficients = wfn.core_coefficients[:0]
+    assert wfn.missing_cores() == [1]
+
+
+def test_empty_core_density():
+    with open(os.path.join(FOLDER, "h2o_def2svp.wfx"), encoding="utf-8") as handle:
+        text = handle.read()
+    name = "Additional Electron Density Function (EDF)"
+    empty = "<Number of EDF Primitives>\n0\n</Number of EDF Primitives>"
+    wfn = parse_wfx(f"{text}\n<{name}>\n{empty}\n</{name}>\n")
+    assert wfn.density(np.zeros((1, 3)))[0] > 0
+
+
+def test_infinite_numbers_in_a_project(water):
+    data = project.pack(water[0], analyze(water[0]))
+    data["missing_cores"] = [float("inf")]
+    with pytest.raises(ValueError):
+        project.unpack(data)
+
+
+def test_large_core_potential():
+    """Only the .wfx file of Gaussian has the core density; without it iodine has a
+    hole at the nucleus, and no basin.
+    """
+    wfn = load("gaussian_hi_lanl2dz.wfx")
+    basins = integrate(wfn, rays=200)
+    assert wfn.missing_cores() == []
+    np.testing.assert_allclose(basins.electrons, [1.052, 52.948], atol=5e-3)
+    np.testing.assert_allclose(basins.laplacian, 0, atol=5e-3)
+    for name in ("gaussian_hi_lanl2dz.wfn", "hi_lanl2dz.wfx"):
+        bare = load(name)
+        assert bare.electrons == pytest.approx(8) and bare.missing_cores() == [1]
+        with pytest.raises(ValueError, match="core electrons"):
+            integrate(bare, rays=50)
+
+
+def test_laplacian_with_core_density(iodide):
+    np.testing.assert_allclose(iodide[1].laplacian, 0, atol=5e-3)
+
+
+def test_open_shell_of_gaussian():
+    one, two = load("gaussian_ch3.wfx"), load("gaussian_ch3.wfn")
+    for wfn in (one, two):
+        assert [round(o.sum(), 6) for o in wfn.spin_occupations()] == [5, 4]
+    points = np.random.default_rng(6).normal(size=(40, 3))
+    np.testing.assert_allclose(one.density(points), two.density(points), rtol=1e-5)
+    basins = integrate(one, rays=300)
+    assert basins.electrons.sum() == pytest.approx(9, abs=5e-3)
+    np.testing.assert_allclose(basins.charges[1:], basins.charges[1], atol=2e-3)

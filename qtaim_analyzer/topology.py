@@ -95,6 +95,13 @@ class Topology:
     def complete(self):
         return self.euler == 1
 
+    def belongs_to(self, wfn):
+        """Whether *wfn* has the densities noted at the points."""
+        if not self.points:
+            return True
+        rho = wfn.density(np.array([p.position for p in self.points]))
+        return bool(np.allclose(rho, [p.rho for p in self.points], rtol=1e-3, atol=0))
+
 
 def _newton(wfn, points, advance, steps=80):
     """Stationary points reached from *points* by damped Newton steps.
@@ -128,8 +135,9 @@ def _newton(wfn, points, advance, steps=80):
 def _merge(wfn, known, new):
     """*known* with the points of *new* that are neither in it nor at a nucleus."""
     points = list(known)
+    nuclei = wfn.coords[wfn.charges > 0]
     for x in new:
-        if np.linalg.norm(wfn.coords - x, axis=1).min() < _NUCLEUS_RADIUS:
+        if np.linalg.norm(nuclei - x, axis=1).min() < _NUCLEUS_RADIUS:
             continue
         if points and np.linalg.norm(np.array(points) - x, axis=1).min() < _SAME_POINT:
             continue
@@ -223,7 +231,10 @@ def _bond_paths(wfn, points, advance):
     if not bonds:
         return
     maxima = [p.position for p in points if p.kind == "NCP"]
-    attractors = np.vstack([wfn.coords] + [m[None] for m in maxima])
+    # Ghost atoms attract nothing; the numbers of the others stay as in the file.
+    real = np.flatnonzero(wfn.charges > 0)
+    numbers = [*real, *range(len(wfn.coords), len(wfn.coords) + len(maxima))]
+    attractors = np.vstack([wfn.coords[real]] + [m[None] for m in maxima])
     starts = [b.position + s * 0.02 * b.axis for b in bonds for s in (-1, 1)]
     traced = _trace(wfn, starts, attractors, advance)
     for bond, first, second in zip(bonds, traced[::2], traced[1::2]):
@@ -234,7 +245,7 @@ def _bond_paths(wfn, points, advance):
             continue
         halves.sort(key=lambda half: half[1])
         bond.paths = [path for path, _ in halves]
-        bond.atoms = tuple(end for _, end in halves)
+        bond.atoms = tuple(int(numbers[end]) for _, end in halves)
 
 
 def analyze(wfn, progress=None):

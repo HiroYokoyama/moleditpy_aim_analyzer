@@ -15,7 +15,8 @@ import numpy as np
 _SPACING = 0.15
 _MARGIN = 7.0
 _REACH = 9.0  # longest ray
-_CUTS = (0.04, 0.3, 1.2, 3.0)  # the quadrature starts anew at these radii
+_INNER = 0.3
+_CUTS = (0.04, _INNER, 1.2, 3.0)  # the quadrature starts anew at these radii
 _MIN_DENSITY = 1e-6  # rays are searched for the surface down to here
 _STEP = 0.12  # length of a step uphill
 # Closer to a nucleus the gradient is not interpolated (hydrogen, other elements).
@@ -34,7 +35,7 @@ class Basins:
 
     electrons: np.ndarray
     charges: np.ndarray
-    laplacian: np.ndarray  # integral for the orbitals; zero for an exact basin
+    laplacian: np.ndarray  # its integral; zero for an exact basin
     delocalization: np.ndarray = None  # (basin, basin), None if spins are unknown
 
     @property
@@ -178,14 +179,26 @@ def _capture_radii(wfn, centers, unit):
     """Radius around each maximum within which the density only falls outward.
 
     A path uphill that enters such a sphere cannot leave it. Where core electrons are
-    missing the density first rises, and the sphere is one around the shell.
+    missing the density first rises to the outermost shell of the file, and the sphere has
+    to contain that shell. ValueError if there is no such sphere.
     """
-    trial = np.arange(0.1, 1.6, 0.1)
+    lacking = {tuple(wfn.coords[k]) for k in wfn.missing_cores()}
     radii = np.full(len(centers), 0.05)
     for a, center in enumerate(centers):
+        no_core = tuple(center) in lacking
+        trial = np.arange(0.1, 3.1 if no_core else 1.6, 0.1)
         points = center + trial[:, None, None] * unit[None]
-        grad = wfn.gradient(points.reshape(-1, 3))[1].reshape(points.shape)
+        rho, grad = wfn.gradient(points.reshape(-1, 3))
+        grad = grad.reshape(points.shape)
         falls = (np.einsum("rni,ni->rn", grad, unit) < 0).all(axis=1)
+        if no_core:
+            shell = int(np.median(rho.reshape(len(trial), -1), axis=1).argmax())
+            falls[:shell] = False
+            if not falls[shell : shell + 4].any():
+                raise ValueError(
+                    "The file lacks the core electrons of an atom, and without them the "
+                    "density has no maximum there. The atoms cannot be integrated."
+                )
         first = int(falls.argmax())
         rises = np.flatnonzero(~falls[first:])
         last = first + (rises[0] if len(rises) else len(falls) - first) - 1
@@ -284,6 +297,29 @@ def _ray_nodes(crossings, order):
     return tuple(np.concatenate(x) for x in (nodes, weights, rays))
 
 
+def _core_laplacian(wfn, a, points, r):
+    """Laplacian of the core density, without that of atom *a* itself close to it.
+
+    There it is too steep for the quadrature; _core_flux has its integral.
+    """
+    total = np.zeros(len(points))
+    for atom in np.unique(wfn.core_centers):
+        mine = wfn.core_centers == atom
+        alpha, factor = wfn.core_exponents[mine], wfn.core_coefficients[mine]
+        square = ((points - wfn.coords[atom]) ** 2).sum(axis=1)[:, None]
+        value = (np.exp(-alpha * square) * (4 * alpha**2 * square - 6 * alpha)) @ factor
+        total += np.where(r < _INNER, 0.0, value) if atom == a else value
+    return total
+
+
+def _core_flux(wfn, a):
+    """The integral that _core_laplacian leaves out, by the divergence theorem."""
+    mine = wfn.core_centers == a
+    alpha, factor = wfn.core_exponents[mine], wfn.core_coefficients[mine]
+    slope = (-2 * alpha * _INNER * np.exp(-alpha * _INNER**2)) @ factor
+    return 4 * np.pi * _INNER**2 * slope
+
+
 def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
     """The Basins of *wfn*; *maxima* are the positions of its non-nuclear maxima.
 
@@ -316,11 +352,13 @@ def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
         r, weight, ray = _ray_nodes(crossings[number], order)
         points = centers[a] + r[:, None] * unit[ray]
         weight = weight * 4 * np.pi / rays
+        laplacian[a] += _core_flux(wfn, a)
         for k in range(0, len(points), 5000):
             report(text, (number + k / len(points)) / len(where))
             part = slice(k, k + 5000)
             density, second, phi = wfn.values(points[part])
             electrons[a] += weight[part] @ density
+            second = second + _core_laplacian(wfn, a, points[part], r[part])
             laplacian[a] += weight[part] @ second
             overlap[a] += (phi * weight[part, None]).T @ phi
     nuclear = np.zeros(len(centers))
