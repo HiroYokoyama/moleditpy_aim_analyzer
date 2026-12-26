@@ -131,6 +131,7 @@ def test_registration(context):
 def test_open_draw_select_and_close(context, qapp):
     window = open_and_wait(context, qapp, "cubane.wfn")
     assert context.current_molecule.GetNumAtoms() == 16
+    assert window.windowTitle() == f"QTAIM Analyzer (v{plugin.PLUGIN_VERSION})"
     assert context.current_molecule.GetNumBonds() == 20
     assert window.table.rowCount() == 27
     actors = context.plotter.actors

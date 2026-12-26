@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import project, report, settings
+from . import PLUGIN_NAME, PLUGIN_VERSION, project, report, settings
 from .basins import integrate
 from .topology import analyze
 from .wavefunction import BOHR_TO_ANGSTROM, WfnError, read_wfn
@@ -420,7 +420,7 @@ class AimDialog(QDialog):
         self._moved = None  # the status text from before the atoms were moved
         self._cancelled = False
         self._molecule_actors = {}  # name: (actor, its own opacity)
-        self.setWindowTitle("QTAIM Analyzer")
+        self.setWindowTitle(f"{PLUGIN_NAME} (v{PLUGIN_VERSION})")
         self.setAcceptDrops(True)
         self.resize(860, 480)
 
