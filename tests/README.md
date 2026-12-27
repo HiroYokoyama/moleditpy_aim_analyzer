@@ -40,14 +40,20 @@ it.
 | Water dimer, RHF/6-311++G(d,p) | 6, 5, 0, 0 | `.wfn` |
 | Benzene, RHF/6-31G(d) | 12, 12, 1, 0 | `.wfn` |
 | Cubane, RHF/6-31G(d) | 16, 20, 6, 1 | `.wfn` |
+| HBr, RHF/def2-TZVP | 2, 1, 0, 0 | `.wfn` |
+| Br₂, RHF/def2-SVP | 2, 1, 0, 0 | `.wfn` |
 
 Every bond, ring and cage critical point had its counterpart. The largest differences
 in these systems were 1 × 10⁻⁷ bohr in position,
 5 × 10⁻¹¹ in ρ, 2 × 10⁻⁷ in ∇²ρ and 3 × 10⁻⁸ in G, V and H (atomic units). For triplet CH₂
 Multiwfn did not finish the search, from the `.wfn` or the Molden file of ORCA, so that
-system was not compared.
+system was not compared. For HCl (RHF/def2-TZVP) the searches from the nuclei and the midpoint did not
+find the bond point; evaluated at the position this plugin finds, Multiwfn gives a gradient of
+5 × 10⁻¹⁰ and the same ρ, ∇²ρ, G and V within 2 × 10⁻⁹.
 
-The values in `critical_points.csv` for these five systems are the ones that were compared.
+All of these comparisons were made or repeated with version 0.7.3.
+
+The values in `critical_points.csv` for the first five systems are the ones that were compared.
 The bond path lengths, the atoms assigned to each bond and all values of CH₂ and of the Gaussian files were not.
 
 The atomic basins were compared with the same program (basin analysis, mixed grids with exact
@@ -60,8 +66,12 @@ refinement of the boundaries):
 | q(O), donor of the water dimer | −1.2576 | −1.2672 | −1.2650 |
 | q(H), benzene | 0.024 | 0.023 to 0.029 | |
 | DI(C, C) of a bond, benzene | 1.400 | 1.402 | |
+| q(Cl), HCl RHF/def2-TZVP | −0.3095 | −0.3106 | |
+| ∫∇²ρ over Cl, same | 0.0002 | −0.0033 | |
+| q(Br), HBr RHF/def2-TZVP | −0.1149 | −0.1141 | |
+| ∫∇²ρ over Br, same | −0.0004 | 0.0039 | |
 
-The values of this plugin for water and the dimer are those with 1500 or more rays. The
+The values of this plugin for water, the dimer, HCl and HBr are those with 1500 or more rays. The
 differences of up to 0.01 in the charges come at least partly from the grid of Multiwfn, whose
 charge of the dimer moves towards the value of this plugin when the grid is refined.
 
