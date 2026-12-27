@@ -1,10 +1,11 @@
 """Plugin entry points and metadata for the QTAIM Analyzer plugin."""
 
 import logging
+import ntpath
 import os
 
 PLUGIN_NAME = "QTAIM Analyzer"
-PLUGIN_VERSION = "0.7.2"
+PLUGIN_VERSION = "0.7.3"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Atoms-in-molecules (QTAIM) analysis of wavefunction files (.wfn, .wfx): finds the bond, "
@@ -30,8 +31,10 @@ def _open_window(context):
 
     window = context.get_window(WINDOW_ID)
     if window is None or not window.isVisible():
-        window = AimDialog(context, context.get_main_window())
+        old, window = window, AimDialog(context, context.get_main_window())
         context.register_window(WINDOW_ID, window)
+        if old is not None:
+            old.deleteLater()  # it would keep its results
     window.show()
     window.raise_()
     window.activateWindow()
@@ -40,7 +43,8 @@ def _open_window(context):
 
 def _find_file(path, project):
     """*path*, or the file of that name beside *project*, or None."""
-    beside = os.path.join(os.path.dirname(project or ""), os.path.basename(path))
+    # ntpath knows the separators of all systems; the project may come from another one.
+    beside = os.path.join(os.path.dirname(project or ""), ntpath.basename(path))
     for candidate in (path, beside if project else ""):
         if candidate and os.path.isfile(candidate):
             return candidate

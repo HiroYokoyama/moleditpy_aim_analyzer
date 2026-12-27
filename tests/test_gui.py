@@ -391,7 +391,7 @@ def test_project_keeps_the_results(context, qapp, tmp_path):
     assert cells() == before and window.basins is not None
 
 
-def test_project_with_unusable_state(context, qapp, tmp_path):
+def test_project_with_unusable_state(context, qapp, tmp_path, monkeypatch):
     window = open_and_wait(context, qapp, "h2o_631gd.wfn")
     state, water = context.save(), context.current_molecule
 
@@ -400,6 +400,17 @@ def test_project_with_unusable_state(context, qapp, tmp_path):
         broken = {**state, "results": {**state["results"], **damage}}
         window = reload(context, qapp, broken, water)
         assert window.topology is None and "Calculate" in window.status.text()
+        assert "cannot be read" in window.status.text()
+        assert context.save() == broken  # saving again loses nothing
+    context.current_molecule = Chem.MolFromSmiles("C")
+    assert context.save() == {}  # they belong to the water molecule
+    context.current_molecule = water
+    calculate_and_wait(window, qapp)
+    assert context.save()["results"]["format"] == state["results"]["format"]
+    broken["wfn"] = str(tmp_path / "gone.wfn")
+    monkeypatch.setattr(plugin.gui.QMessageBox, "critical", lambda *_: None)
+    reload(context, qapp, broken, water)
+    assert context.save() == broken  # not even without the file
 
     # No results, moved with the project, and another molecule by now.
     shutil.copy(os.path.join(FOLDER, "cubane.wfn"), tmp_path / "moved.wfn")
@@ -641,7 +652,9 @@ def test_another_molecule_during_a_map(context, qapp):
     assert context.save() == {}
 
 
-def test_overwritten_file_is_not_mixed_with_the_results(context, qapp, tmp_path):
+def test_overwritten_file_is_not_mixed_with_the_results(
+    context, qapp, tmp_path, monkeypatch
+):
     copied = tmp_path / "water.wfn"
     shutil.copy(os.path.join(FOLDER, "h2o_631gd.wfn"), copied)
     open_file(context, copied)
@@ -650,10 +663,15 @@ def test_overwritten_file_is_not_mixed_with_the_results(context, qapp, tmp_path)
     text = copied.read_text()
     copied.write_text(text.replace("OCC NO =   2.0", "OCC NO =   1.0", 1))
     assert copied.read_text() != text
+    status, shown = window.status.text(), []
+    monkeypatch.setattr(
+        plugin.gui.QMessageBox, "warning", lambda *a: shown.append(a[-1])
+    )
     window.atoms_check.setChecked(True)
     window.calculate_button.click()
     assert window._worker is None and window.basins is None
-    assert "another molecule or calculation" in window.status.text()
+    assert "another molecule or calculation" in shown[0]
+    assert window.status.text() == status  # the results are still there
 
 
 def drag(kind, paths, actions=None):
@@ -924,7 +942,7 @@ def test_settings_are_written_once_on_closing(context, qapp, monkeypatch):
 
     written, save = [], settings.save_settings
     monkeypatch.setattr(
-        settings, "save_settings", lambda *new: (written.append(new), save(*new))
+        settings, "save_settings", lambda *new: written.append(new) or save(*new)
     )
     window = open_and_wait(context, qapp, "h2o_631gd.wfn")
     window.checks["RCP"].setChecked(False)
@@ -1194,3 +1212,157 @@ def test_recalculate(context, qapp):
     window.atoms_check.setChecked(True)
     run()
     assert window.topology is topology and window.basins is not basins
+
+
+def test_project_keeps_its_own_molecule(context, qapp):
+    """Bond orders and charges changed since the file was opened are not lost."""
+    open_and_wait(context, qapp, "h2o_631gd.wfn")
+    state, molecule = context.save(), Chem.RWMol(context.current_molecule)
+    molecule.GetBondWithIdx(0).SetBondType(Chem.BondType.DOUBLE)
+    molecule.GetAtomWithIdx(0).SetFormalCharge(1)
+    for saved in (state, {"wfn": state["wfn"]}):  # with results, and the file only
+        window = reload(context, qapp, saved, molecule)
+        assert context.current_molecule is molecule and window.is_shown()
+        assert {"atoms", "aim_atoms"} <= set(context.plotter.actors)
+        assert context.save()["wfn"] == state["wfn"]
+
+
+def test_paths_of_another_system(context, qapp, tmp_path):
+    project = str(tmp_path / "a.pmeprj")
+    shutil.copy(os.path.join(FOLDER, "h2o_631gd.wfn"), tmp_path / "w.wfn")
+    for path in ("C:\\work\\w.wfn", "/home/u/calc/w.wfn"):
+        assert plugin._find_file(path, project) == str(tmp_path / "w.wfn")
+        assert plugin._find_file(path, None) is None
+    open_and_wait(context, qapp, "h2o_631gd.wfn")
+    state = {**context.save(), "wfn": "/home/u/calc/gone.wfn"}
+    reload(context, qapp, state, context.current_molecule)
+    assert context.save()["wfn"] == "/home/u/calc/gone.wfn"
+
+
+def test_result_that_arrives_while_atoms_are_moved(context, qapp):
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
+    window = context.windows[plugin.WINDOW_ID]
+    before = Chem.Mol(context.current_molecule)
+    window.calculate_button.click()
+    move_atom(context, 0.5)
+    window.follow_host()
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+    assert window.table.rowCount() == 2
+    assert "not where the file" in window.status.text()
+    context.current_molecule = before
+    context.draw_molecule_3d(before)
+    window.follow_host()
+    assert "Calculated with" in window.status.text()
+
+
+def test_failures(context, qapp, monkeypatch):
+    """A failure keeps the old results; none is told once nobody waits for it."""
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    shown, status = [], window.status.text()
+    monkeypatch.setattr(
+        plugin.gui.QMessageBox, "critical", lambda *a: shown.append(a[-1])
+    )
+
+    def fail(*_args, **_kwargs):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(plugin.gui, "analyze", fail)
+    for end in (lambda: None, window.cancel, window.close):
+        window.calculate_button.click()
+        assert window._worker.wait(60000)
+        end()
+        qapp.processEvents()
+        assert window._worker is None and window.topology is not None
+        assert window.status.text() == status
+    assert len(shown) == 1 and "boom" in shown[0]
+
+
+def test_old_objects_are_deleted(context, qapp):
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from shiboken6 import isValid
+
+    def delete():  # without a running event loop this has to be asked for
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
+    window = context.windows[plugin.WINDOW_ID]
+    window.calculate_button.click()
+    worker = window._worker
+    assert worker.wait(60000)
+    qapp.processEvents()
+    delete()
+    assert not isValid(worker) and window.topology is not None
+    window.close()
+    context.menus["Extensions/QTAIM Analyzer..."]()
+    delete()
+    assert not isValid(window)
+    assert context.windows[plugin.WINDOW_ID].isVisible()
+
+
+def test_settings_that_cannot_be_written(context, qapp, monkeypatch, tmp_path):
+    from qtaim_analyzer import settings
+
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.checks["RCP"].setChecked(False)
+
+    def refuse(*_args):
+        raise PermissionError("read-only")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings.os, "replace", refuse)
+        window.save_settings()
+    assert "could not be saved" in context.messages[-1]
+    assert not os.listdir(tmp_path)
+    window.close()  # tried again
+    assert settings.load_settings()["show_RCP"] is False
+
+
+def test_odd_settings_files():
+    from qtaim_analyzer import settings
+
+    def load(text, encoding="utf-8"):
+        with open(settings.SETTINGS_FILE, "w", encoding=encoding) as handle:
+            handle.write(text)
+        return settings.load_settings()["label_size"]
+
+    assert load('{"label_size": 1' + "0" * 400 + "}") == 72
+    assert load('{"label_size": 20}', "utf-8-sig") == 20
+    for damaged in ('{"label_size": NaN}', "[" * 200000):
+        assert load(damaged) == settings.DEFAULTS["label_size"]
+
+
+def test_map_image_without_an_ending(context, qapp, tmp_path, monkeypatch):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.open_map()
+    drawn = window.map_window
+    drawn.spins["map_size"].setValue(40)
+    map_and_wait(window, qapp)
+    gui = plugin.gui
+    monkeypatch.setattr(
+        gui.QFileDialog, "getSaveFileName", lambda *_: (str(tmp_path / "m"), "")
+    )
+    drawn.save_image()
+    target = tmp_path / "m.png"
+    assert target.read_bytes()[1:4] == b"PNG" and not (tmp_path / "m").exists()
+    assert context.messages[-1].endswith("m.png")
+    target.write_text("mine")
+    asked, answers = [], gui.QMessageBox.StandardButton
+    for answer in (answers.No, answers.Yes):
+        assert target.read_text() == "mine"
+        monkeypatch.setattr(
+            gui.QMessageBox, "question", lambda *a, now=answer: asked.append(a) or now
+        )
+        drawn.save_image()
+    assert len(asked) == 2 and target.read_bytes()[1:4] == b"PNG"
+
+
+def test_map_of_atoms_on_a_line_says_where_it_is(context, qapp):
+    window = open_and_wait(context, qapp, "gaussian_hi_ecp.wfx")
+    window.open_map()
+    drawn = window.map_window
+    drawn.spins["map_size"].setValue(40)
+    for offset, text in ((0.0, "holds that line"), (0.5, "parallel to that line")):
+        drawn.offset.setValue(offset)
+        map_and_wait(window, qapp)
+        assert text in drawn.status.text()

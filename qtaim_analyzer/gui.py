@@ -417,6 +417,7 @@ class AimDialog(QDialog):
         self.map_window = None
         self._deliver = None  # takes the result of the running calculation
         self._molecule = None  # that of the file; the host gets a copy it may change
+        self._unread = None  # what a project held that could not be read, its molecule
         self._moved = None  # the status text from before the atoms were moved
         self._cancelled = False
         self._molecule_actors = {}  # name: (actor, its own opacity)
@@ -615,29 +616,48 @@ class AimDialog(QDialog):
 
     def state_for_project(self):
         """The file and the results, if their molecule is the one shown."""
-        if not self.path or not self.isVisible():
+        if not self.isVisible():
             return {}
-        if not self.is_shown():
+        if self._unread is not None and self.topology is None:
+            state, molecule = self._unread
+            current = self.context.current_molecule
+            if current is not None and same_geometry(molecule, current):
+                return state
+        if not self.path or not self.is_shown():
             return {}
-        state = {"wfn": os.path.abspath(self.path)}
+        # A path of another operating system stays as it is.
+        found = os.path.exists(self.path)
+        state = {"wfn": os.path.abspath(self.path) if found else self.path}
         if self.topology is not None:
             state["results"] = project.pack(self.wfn, self.topology, self.basins)
         return state
 
     def restore(self, path, results):
         """Show what a project holds: its results, or the file if there are none."""
+        from rdkit import Chem
+
         expected = self.context.current_molecule
+        unread = None
         if results is not None:
             try:
                 molecule, topology, basins = project.unpack(results)
             except ValueError as exc:
                 _LOG.warning("QTAIM Analyzer: the saved results are unusable: %s", exc)
+                if expected is not None:
+                    unread = {"wfn": path, "results": results}, Chem.Mol(expected)
             else:
                 if self.take(molecule, path, expected):
                     self.atoms_check.setChecked(basins is not None)
                     self.show_result(topology, basins)
                 return
         self.load_file(path, expected, new_document=False)
+        if unread is not None:
+            self._unread = unread  # saving the project again must not lose them
+            self.status.setText(
+                "The results saved in this project cannot be read: they are damaged or "
+                "from a newer version of the plugin. They stay in the project until new "
+                "ones are calculated.\n" + self.status.text()
+            )
 
     def read(self, path):
         """The Wavefunction in *path*, or None after telling the user why not."""
@@ -702,6 +722,7 @@ class AimDialog(QDialog):
         self.close_map()
         self.clear_overlay()
         self.wfn, self.path = wfn, path
+        self._unread = None
         self._forget_results()
         self.points_check.setChecked(True)
         self.atoms_check.setChecked(False)
@@ -714,7 +735,7 @@ class AimDialog(QDialog):
             f"{wfn.electrons:g}{extra}. All values are in atomic units."
         )
         try:
-            self.show_molecule()
+            self.show_molecule(expected)
         except (RuntimeError, ValueError, AttributeError) as exc:
             _LOG.exception("QTAIM Analyzer: showing the molecule of %s failed", path)
             QMessageBox.warning(
@@ -735,13 +756,19 @@ class AimDialog(QDialog):
             and same_geometry(self._molecule, current)
         )
 
-    def show_molecule(self):
+    def show_molecule(self, present=None):
+        """Show the molecule of the file, or *present*, the same one of a project.
+
+        That one keeps its bond orders, charges and other properties.
+        """
         from rdkit import Chem
 
         self._molecule = build_molecule(self.wfn)
         self._moved = None
-        shown = Chem.Mol(self._molecule)
-        self.context.current_molecule = shown
+        shown = present
+        if shown is None:
+            shown = Chem.Mol(self._molecule)
+            self.context.current_molecule = shown
         self.context.draw_molecule_3d(shown)
         self.note_molecule_actors()
         self.timer.start()
@@ -786,9 +813,11 @@ class AimDialog(QDialog):
             and (self.topology is None or self.topology.belongs_to(wfn))
         )
         if not same:
-            self.status.setText(
+            QMessageBox.warning(
+                self,
+                "QTAIM Analyzer",
                 f"{os.path.basename(self.path)} holds another molecule or calculation by now. "
-                "Open it with Open WFN/WFX File... to analyze it."
+                "Open it with Open WFN/WFX File... to analyze it.",
             )
             return None
         self.wfn = wfn
@@ -820,7 +849,10 @@ class AimDialog(QDialog):
             if atoms:
                 return new, integrate(wfn, maxima, progress=report)
             # Basins belong to the maxima they were integrated for.
-            same = len(maxima) == len(topology.of_kind("NCP"))
+            before = [p.position for p in topology.of_kind("NCP")]
+            same = len(maxima) == len(before) and np.allclose(
+                maxima, before, rtol=0, atol=0.01
+            )
             return new, basins if same else None
 
         def take(results):
@@ -897,7 +929,9 @@ class AimDialog(QDialog):
             self._progress = None
 
     def _work_ended(self):
-        self._worker = None
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            worker.deleteLater()  # it would keep the wavefunction and old results
         self._close_progress()
         self._update_buttons()
         if self._atoms_next:
@@ -905,8 +939,10 @@ class AimDialog(QDialog):
             self.integrate()
 
     def show_failure(self, message):
+        """Tell why it failed, unless it was cancelled meanwhile; old results stay."""
+        if self._worker is None or self._cancelled:
+            return
         self._close_progress()
-        self.status.setText("The calculation failed.")
         QMessageBox.critical(
             self, "QTAIM Analyzer", f"The calculation failed:\n{message}"
         )
@@ -947,7 +983,10 @@ class AimDialog(QDialog):
                 "written by Gaussian includes them."
             )
         text += "\n" + report.calculated_with(topology, basins)
-        self.status.setText(text)
+        if self._moved is None:
+            self.status.setText(text)
+        else:  # shown once the atoms are back in place
+            self._moved = text
         self.export_button.setEnabled(True)
         self.draw()
         if self.map_window is not None:
@@ -960,8 +999,10 @@ class AimDialog(QDialog):
             name, text = "qtaim", report.to_csv(self.wfn, self.topology)
             version = self.topology.version
         elif self.basins is None:
-            self.status.setText(
-                "Check the atomic charges and press Calculate to fill this table first."
+            QMessageBox.information(
+                self,
+                "QTAIM Analyzer",
+                "Check the atomic charges and press Calculate to fill this table first.",
             )
             return
         elif table is self.atom_table:
@@ -1044,8 +1085,12 @@ class AimDialog(QDialog):
         """Write changed settings; called when a window closes, not on each change."""
         now = (self.settings, dict(self.presets))
         if now != self._saved_settings:
-            self._saved_settings = now
-            settings.save_settings(*now)
+            if settings.save_settings(*now):
+                self._saved_settings = now
+            else:
+                self.context.show_status_message(
+                    "QTAIM Analyzer: the settings could not be saved."
+                )
 
     # -- 3D view ----------------------------------------------------------
 

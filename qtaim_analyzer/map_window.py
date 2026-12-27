@@ -333,9 +333,10 @@ class MapWindow(QDialog):
         self.section, self.title = done, title
         self.csv_button.setEnabled(True)
         self.image_button.setEnabled(True)
+        holds = "is parallel to" if "moved by" in title else "holds"
         self.status.setText(
-            "The atoms lie on a line: the map holds that line, the direction across it "
-            "was chosen freely."
+            f"The atoms lie on a line: the map {holds} that line, the direction across "
+            "it was chosen freely."
             if done.plane.arbitrary
             else ""
         )
@@ -452,6 +453,10 @@ class MapWindow(QDialog):
         path, _ = QFileDialog.getSaveFileName(self, caption, start, kinds)
         if not path:
             return
+        if not os.path.splitext(path)[1]:  # not every file dialog adds the ending
+            path += ending
+            if os.path.exists(path) and not self._may_replace(path):
+                return
         try:
             write(path)
         except (OSError, ValueError) as exc:
@@ -461,6 +466,14 @@ class MapWindow(QDialog):
             )
             return
         self.owner.context.show_status_message(f"Wrote {path}")
+
+    def _may_replace(self, path):
+        answer = QMessageBox.question(
+            self,
+            "QTAIM Analyzer",
+            f"{os.path.basename(path)} exists already. Replace it?",
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def export_csv(self):
         def write(path):
