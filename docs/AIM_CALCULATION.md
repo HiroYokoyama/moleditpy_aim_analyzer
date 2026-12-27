@@ -250,7 +250,8 @@ The map covers the chosen atoms and all others within 1 bohr of the plane, plus 
 `section.axes` spaces the grid points equally in both directions, or by the number given for the
 shorter side.
 `section.compute` evaluates ρ and ∇²ρ at every grid point with the formulas of section 3; nothing
-is interpolated. The 3D view shows the same grid with the colors of the figure.
+is interpolated in the CSV file. The colored areas and lines are drawn between the grid points by
+matplotlib, in the figure and in the picture that the 3D view shows on the plane.
 
 The levels are 2, 4, 8 × 10ⁿ with n from −3 to 1; also 0.001 for ρ, and both signs and zero for ∇²ρ.
 With a chosen range they are those inside it. If its largest value is below 1 for ρ or 2 for ∇²ρ, they

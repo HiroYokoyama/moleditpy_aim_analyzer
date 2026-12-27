@@ -7,6 +7,7 @@ import os
 
 import numpy as np
 from matplotlib import colormaps
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.colors import to_rgb
 from matplotlib.figure import Figure
@@ -33,6 +34,9 @@ from .settings_window import MapSettingsDialog
 from .wavefunction import BOHR_TO_ANGSTROM
 
 _LOG = logging.getLogger(__name__)
+#: The longer side of the picture for the 3D view; lines are as wide as in the figure.
+_PICTURE_INCHES = 5.0
+_PICTURE_DPI = 400
 _LAYERS = {
     "map_fill": "Filled",
     "map_lines": "Contour lines",
@@ -215,18 +219,53 @@ def _distance_from_zero(levels, scale):
     return number / np.abs(number).max()
 
 
-def surface(done, quantity, options):
-    """The map as a mesh in angstrom with the colors of the figure."""
+def paint(ax, done, options, fill=True):
+    """Draw the colors and contour lines of the map; returns both, None if left out."""
+    quantity = options["map_quantity"]
+    u, v = done.a1 * BOHR_TO_ANGSTROM, done.a2 * BOHR_TO_ANGSTROM
+    values, levels = done.values(quantity), map_levels(quantity, options)
+    filled = lines = None
+    if fill:
+        filled = ax.contourf(
+            u, v, values, levels=levels, colors=level_colors(quantity, options), extend="both"
+        )  # fmt: skip
+    if options["map_lines"]:
+        inside = levels[(levels > values.min()) & (levels < values.max())]
+        if len(inside):
+            lines = ax.contour(
+                u, v, values, levels=inside, colors=options["color_map_lines"],
+                linewidths=options["size_map_lines"],
+                linestyles=["dashed" if x < 0 else "solid" for x in inside],
+            )  # fmt: skip
+    return filled, lines
+
+
+def picture(done, options):
+    """The map without anything around it, as an array of RGB pixels for the 3D view.
+
+    Colors given to the grid points alone would leave jagged borders between them.
+    """
+    sides = np.array([np.ptp(done.a1), np.ptp(done.a2)])
+    figure = Figure(figsize=_PICTURE_INCHES * sides / sides.max(), dpi=_PICTURE_DPI)
+    canvas = FigureCanvasAgg(figure)
+    ax = figure.add_axes((0, 0, 1, 1))
+    ax.set_axis_off()
+    paint(ax, done, options)
+    ax.set_xlim(done.a1[[0, -1]] * BOHR_TO_ANGSTROM)
+    ax.set_ylim(done.a2[[0, -1]] * BOHR_TO_ANGSTROM)
+    canvas.draw()
+    return np.array(canvas.buffer_rgba())[:, :, :3]
+
+
+def surface(done):
+    """The rectangle of the map in angstrom, with coordinates for its picture."""
     import pyvista as pv
 
-    mesh = pv.StructuredGrid()
-    mesh.points = done.points.reshape(-1, 3) * BOHR_TO_ANGSTROM
-    mesh.dimensions = (len(done.a1), len(done.a2), 1)
-    index = np.searchsorted(
-        map_levels(quantity, options), done.values(quantity).ravel(), side="right"
+    corners = done.points[[0, 0, -1, -1], [0, -1, -1, 0]] * BOHR_TO_ANGSTROM
+    mesh = pv.PolyData(corners, faces=[4, 0, 1, 2, 3])
+    return mesh.texture_map_to_plane(
+        origin=corners[0], point_u=corners[1], point_v=corners[3]
     )
-    mesh["rgb"] = (255 * level_colors(quantity, options)[index]).astype(np.uint8)
-    return mesh
 
 
 class MapWindow(QDialog):
@@ -236,6 +275,7 @@ class MapWindow(QDialog):
         super().__init__(owner)
         self.owner = owner
         self.section = None
+        self._picture = None  # section and settings of the last one, and its pixels
         self.title = ""
         self.setWindowTitle("QTAIM 2D Map")
         self.resize(860, 860)
@@ -566,7 +606,7 @@ class MapWindow(QDialog):
 
     def take(self, done, title):
         """Show a finished calculation."""
-        self.section, self.title = done, title
+        self.section, self.title, self._picture = done, title, None
         self.csv_button.setEnabled(True)
         self.image_button.setEnabled(True)
         holds = "is parallel to" if "moved by" in title else "holds"
@@ -591,7 +631,13 @@ class MapWindow(QDialog):
         if key in ("map_quantity", "map_scale"):
             self._show_values()
             self._tell_about_ranges()
-        if key in ("map_quantity", "map_scale", "map_steps", "map_opacity"):
+        if key in (
+            "map_quantity",
+            "map_scale",
+            "map_steps",
+            "map_opacity",
+            "map_lines",
+        ):
             self._redraw()
         else:
             self.draw()
@@ -626,29 +672,18 @@ class MapWindow(QDialog):
         ax = self.figure.add_subplot(111)
         ax.set_aspect("equal")
         u, v = done.a1 * BOHR_TO_ANGSTROM, done.a2 * BOHR_TO_ANGSTROM
-        values, levels = done.values(quantity), map_levels(quantity, options)
+        levels = map_levels(quantity, options)
         text = settings.MAP_QUANTITIES[quantity]
-        if options["map_fill"]:
-            filled = ax.contourf(
-                u, v, values, levels=levels, colors=level_colors(quantity, options), extend="both"
-            )  # fmt: skip
-        if options["map_fill"] and options["map_colorbar"]:
+        filled, lines = paint(ax, done, options, options["map_fill"])
+        if filled is not None and options["map_colorbar"]:
             step = max(1, round(len(levels) / 6))
             zero = np.flatnonzero(levels == 0)  # always gets a number
             shown = levels[zero[0] % step if len(zero) else 0 :: step]
             bar = self.figure.colorbar(filled, ax=ax, ticks=shown, shrink=0.8)
             bar.ax.set_yticklabels([f"{x:g}" for x in shown])
             bar.set_label(f"{text} / a.u.")
-        if options["map_lines"]:
-            inside = levels[(levels > values.min()) & (levels < values.max())]
-            if len(inside):
-                lines = ax.contour(
-                    u, v, values, levels=inside, colors=options["color_map_lines"], linewidths=options["size_map_lines"],
-                    linestyles=["dashed" if x < 0 else "solid" for x in inside],
-                )  # fmt: skip
-                if options["map_values"]:
-                    size = 0.8 * options["size_map_text"]
-                    ax.clabel(lines, fmt="%g", fontsize=size)
+        if lines is not None and options["map_values"]:
+            ax.clabel(lines, fmt="%g", fontsize=0.8 * options["size_map_text"])
         self._mark(ax)
         ends = [u[0], u[-1], v[0], v[-1]]
         if self._window_is_valid():
@@ -713,11 +748,15 @@ class MapWindow(QDialog):
                     )  # fmt: skip
 
     def mesh(self):
-        """What the 3D view is to show, or None."""
+        """The rectangle and picture the 3D view is to show, or None."""
         if self.section is None or not self.in_3d.isChecked():
             return None
+        # The host draws often, and the picture takes longer than all the rest.
         options = self.owner.settings
-        return surface(self.section, options["map_quantity"], options)
+        now = {k: x for k, x in options.items() if "map_" in k and k != "map_opacity"}
+        if self._picture is None or self._picture[:2] != (id(self.section), now):
+            self._picture = id(self.section), now, picture(self.section, options)
+        return surface(self.section), self._picture[2]
 
     # -- files ------------------------------------------------------------
 
