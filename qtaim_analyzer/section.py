@@ -125,17 +125,22 @@ def _padded(atoms):
     return tuple(atoms + atoms[-1:] * (3 - len(atoms)))
 
 
-def axes(coords, plane, chosen, margin, size, short=0):
+def axes(coords, plane, chosen, margin, size, short=0, window=(None,) * 4):
     """The grid positions along both directions of the map.
 
     *size* is the number of grid points along the longer side, *short* along the other
-    one. Without *short* the points are equally far apart in both directions.
+    one. Without *short* the points are equally far apart in both directions. *window*
+    can replace the limits of the map: low and high along the first and second direction.
     """
     flat = plane.project(coords)
     inside = np.abs(flat[:, 2]) < _IN_PLANE
     inside[list(chosen)] = True
     low = flat[inside, :2].min(axis=0) - margin
     high = flat[inside, :2].max(axis=0) + margin
+    low = np.array([a if x is None else x for a, x in zip(low, window[::2])])
+    high = np.array([b if x is None else x for b, x in zip(high, window[1::2])])
+    if (high <= low).any():
+        raise ValueError("The range of the map is empty.")
     spacing = float((high - low).max()) / (size - 1)
     out = [
         a + spacing * np.arange(int(np.ceil((b - a) / spacing - 1e-9)) + 1)
@@ -147,12 +152,14 @@ def axes(coords, plane, chosen, margin, size, short=0):
     return tuple(out)
 
 
-def compute(wfn, plane, chosen, margin, size, progress=None, short=0):
+def compute(
+    wfn, plane, chosen, margin, size, progress=None, short=0, window=(None,) * 4
+):
     """Evaluate *wfn* on *plane*, around the *chosen* atoms and others close to it.
 
-    *size* and *short* are the numbers of grid points, see `axes`.
+    *size* and *short* are the numbers of grid points and *window* the limits, see `axes`.
     """
-    a1, a2 = axes(wfn.coords, plane, chosen, margin, size, short)
+    a1, a2 = axes(wfn.coords, plane, chosen, margin, size, short, window)
     points = grid_points(plane, a1, a2).reshape(-1, 3)
     rho, laplacian = np.empty(len(points)), np.empty(len(points))
     for k in range(0, len(points), _BATCH):
@@ -165,14 +172,43 @@ def compute(wfn, plane, chosen, margin, size, progress=None, short=0):
     return Section(plane, a1, a2, rho.reshape(shape), laplacian.reshape(shape))
 
 
-def levels(quantity):
-    """The usual contour values of QTAIM maps: 2, 4, 8 times powers of ten."""
+def value_range(quantity, scale="powers", low=None, high=None):
+    """The lowest and highest level; those that are None are chosen here."""
+    automatic = {
+        ("rho", "powers"): (0.001, 80.0),
+        ("rho", "equal"): (0.0, 0.4),
+        ("laplacian", "powers"): (-80.0, 80.0),
+        ("laplacian", "equal"): (-1.0, 1.0),
+    }[quantity, scale]
+    return tuple(a if x is None else x for a, x in zip(automatic, (low, high)))
+
+
+def levels(quantity, scale="powers", low=None, high=None, steps=20):
+    """Where the colors and contour lines change, in ascending order.
+
+    "powers" are the usual contour values of QTAIM maps: 2, 4, 8 times powers of ten.
+    "equal" divides the range from *low* to *high* into *steps*.
+    """
+    low, high = value_range(quantity, scale, low, high)
+    if low >= high:
+        raise ValueError("The range of the values is empty.")
+    if scale == "equal":
+        out = np.linspace(low, high, steps + 1)
+        out[np.abs(out) < 1e-9 * (high - low)] = 0.0
+        return out
+    # Powers of ten never reach zero, so there is a smallest value.
+    least = min(0.002, max(abs(low), abs(high)) / 1000)
     if quantity == "rho":
-        return np.array(
-            [0.001] + [m * 10.0**e for e in range(-3, 2) for m in (2, 4, 8)]
-        )
-    up = np.array([m * 10.0**e for e in range(-3, 2) for m in (2, 4, 8)])
-    return np.concatenate([-up[::-1], [0.0], up])
+        least = low if low > 0 else min(0.001, high / 1000)
+    up = np.array([m * 10.0**e for e in range(-12, 7) for m in (2, 4, 8)])
+    up = up[up > least * (1 - 1e-9)]
+    if quantity == "rho":
+        out = np.concatenate([[least], up[up > least * (1 + 1e-9)]])
+    else:
+        out = np.concatenate([-up[::-1], [0.0], up])
+    room = 1e-9 * max(abs(low), abs(high))
+    out = out[(out >= low - room) & (out <= high + room)]
+    return out if len(out) > 1 else np.array([low, high])
 
 
 def to_csv(section):

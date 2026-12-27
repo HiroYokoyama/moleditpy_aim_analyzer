@@ -6,9 +6,11 @@ import logging
 import os
 
 import numpy as np
+from matplotlib import colormaps
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.colors import to_rgb
 from matplotlib.figure import Figure
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -26,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import report, section, settings
+from .settings_window import MapSettingsDialog
 from .wavefunction import BOHR_TO_ANGSTROM
 
 _LOG = logging.getLogger(__name__)
@@ -37,6 +41,7 @@ _LAYERS = {
     "map_cps": "Critical points",
     "map_paths": "Bond paths",
 }
+_SIDES = ("x_low", "x_high", "y_low", "y_high")
 
 
 def with_ending(window, path, ending):
@@ -104,6 +109,47 @@ class _AutoSpin(QSpinBox):
         self.setValue(max(lowest, start + steps * self.singleStep()))
 
 
+class _AutoNumber(QLineEdit):
+    """A number that may be left empty; the value used then is shown in gray."""
+
+    changed = Signal()
+
+    def __init__(self, tip):
+        super().__init__()
+        self.number = None
+        self.setToolTip(tip)
+        self.setFixedWidth(72)
+        self.editingFinished.connect(self._take)
+
+    def set_number(self, number):
+        """Show *number*, None for empty, without reporting a change."""
+        self.number = number
+        self.setText("" if number is None else f"{number:g}")
+
+    def _take(self):
+        text = self.text().strip().replace(",", ".").replace("−", "-")
+        number = None
+        if text:
+            try:
+                number = float(text)
+            except ValueError:
+                number = float("nan")
+            if not abs(number) <= 1e6:  # no number, or an endless one
+                self.set_number(self.number)
+                return
+        if number != self.number:
+            self.set_number(number)
+            self.changed.emit()
+
+    def keyPressEvent(self, event):
+        """Enter takes the number over and does not press Draw Map."""
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._take()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+
 def free_side(positions, k):
     """The direction from atom *k* away from its neighbors, for its label."""
     away = positions[k] - positions
@@ -115,20 +161,58 @@ def free_side(positions, k):
     return np.array([0.8, 0.8]) if even else pull / size
 
 
+def map_levels(quantity, options):
+    """The levels for the settings *options*; the automatic range if theirs is empty."""
+    scale, steps = options["map_scale"], options["map_steps"]
+    low, high = options["map_low_" + quantity], options["map_high_" + quantity]
+    try:
+        return section.levels(quantity, scale, low, high, steps)
+    except ValueError:
+        return section.levels(quantity, scale, steps=steps)
+
+
 def level_colors(quantity, options):
     """One RGB color for each interval between the levels and for both ends.
 
-    ∇²ρ goes from white near zero over the chosen color to a dark shade of it.
+    The middle of the colors is always at ∇²ρ = 0. With two colors, ∇²ρ goes from the
+    color for zero over the chosen one to a dark shade of it.
     """
-    at, where = np.linspace(0, 1, len(section.levels(quantity)) + 1), [0, 1]
+    levels = map_levels(quantity, options)
+    at, where = np.linspace(0, 1, len(levels) + 1), [0, 1]
+    if quantity == "laplacian":
+        at = 0.5 + 0.5 * _distance_from_zero(levels, options["map_scale"])
+    if options["map_reverse_" + quantity]:
+        at = 1 - at
+    name = options["map_colors_" + quantity]
+    if name != "two":
+        return colormaps[name](at)[:, :3]
     if quantity == "rho":
         stops = [to_rgb(options["color_map_low"]), to_rgb(options["color_map_high"])]
     else:
         positive = np.array(to_rgb(options["color_map_positive"]))
         negative = np.array(to_rgb(options["color_map_negative"]))
-        stops = [0.6 * negative, negative, [0.97] * 3, positive, 0.6 * positive]
+        zero = to_rgb(options["color_map_zero"])
+        stops = [0.6 * negative, negative, zero, positive, 0.6 * positive]
         where = [0, 0.18, 0.5, 0.82, 1]
     return np.stack([np.interp(at, where, c) for c in np.transpose(stops)], axis=1)
+
+
+def _distance_from_zero(levels, scale):
+    """For each interval and both ends -1 to 1, so that white stays at zero.
+
+    Equal steps go by their value, powers of ten by their number from zero.
+    """
+    if scale == "equal":
+        step = levels[1] - levels[0]
+        middle = np.append(levels - step / 2, levels[-1] + step / 2)
+        return middle / np.abs(middle).max()
+    number = np.zeros(len(levels) + 1)  # zero for an end that holds both signs
+    for i in range(len(number)):
+        if i > 0 and levels[i - 1] >= 0:
+            number[i] = 2 * (levels[: i - 1] >= 0).sum() + 1
+        elif i < len(levels) and levels[i] <= 0:
+            number[i] = -2 * (levels[i + 1 :] <= 0).sum() - 1
+    return number / np.abs(number).max()
 
 
 def surface(done, quantity, options):
@@ -139,7 +223,7 @@ def surface(done, quantity, options):
     mesh.points = done.points.reshape(-1, 3) * BOHR_TO_ANGSTROM
     mesh.dimensions = (len(done.a1), len(done.a2), 1)
     index = np.searchsorted(
-        section.levels(quantity), done.values(quantity).ravel(), side="right"
+        map_levels(quantity, options), done.values(quantity).ravel(), side="right"
     )
     mesh["rgb"] = (255 * level_colors(quantity, options)[index]).astype(np.uint8)
     return mesh
@@ -154,7 +238,7 @@ class MapWindow(QDialog):
         self.section = None
         self.title = ""
         self.setWindowTitle("QTAIM 2D Map")
-        self.resize(820, 760)
+        self.resize(860, 860)
         layout = QVBoxLayout(self)
 
         self.figure = Figure(layout="compressed")
@@ -243,10 +327,17 @@ class MapWindow(QDialog):
         self._spin(row, "map_opacity", "Opacity:", 0.05, 2)
         row.addStretch(1)
 
+        layout.addWidget(self._range_box())
+
         self.status = QLabel("Choose the plane and press Draw Map.")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         row = self._row(layout)
+        self.settings_button = QPushButton("Map Settings...")
+        self.settings_button.setToolTip("Colors, lines, sizes and saved images")
+        self.settings_button.clicked.connect(self.open_settings)
+        self.settings_dialog = None
+        row.addWidget(self.settings_button)
         row.addStretch(1)
         self.csv_button = QPushButton("Export CSV...")
         self.csv_button.clicked.connect(self.export_csv)
@@ -254,14 +345,19 @@ class MapWindow(QDialog):
         self.image_button.clicked.connect(self.save_image)
         close_button = QPushButton("Close")
         close_button.clicked.connect(self.close)
-        for button in (self.csv_button, self.image_button, close_button):
+        for button in (
+            self.settings_button,
+            self.csv_button,
+            self.image_button,
+            close_button,
+        ):
             button.setAutoDefault(False)
             row.addWidget(button)
         self.csv_button.setEnabled(False)
         self.image_button.setEnabled(False)
 
         for combo in self.atoms:
-            combo.currentIndexChanged.connect(self._show_automatic)
+            combo.currentIndexChanged.connect(self._new_plane)
         self.offset.valueChanged.connect(self._show_automatic)
         self.set_atoms(section.default_atoms(owner.wfn.coords, self._charges()))
         self._show_automatic()
@@ -269,6 +365,48 @@ class MapWindow(QDialog):
             self.use_selected_point()
 
     # -- building ---------------------------------------------------------
+
+    def _range_box(self):
+        """Which values the colors cover, and which part of the plane is shown."""
+        box = QGroupBox("Range")
+        rows = QVBoxLayout(box)
+        empty = " Leave it empty for the automatic value, which is shown in gray."
+        self.fields = {}
+
+        def pair(row, text, low, high, tip, changed):
+            for key, label in ((low, text), (high, "to")):
+                field = _AutoNumber(tip + empty)
+                field.changed.connect(changed)
+                self.fields[key] = field
+                self._labelled(row, label, field)
+
+        row = self._row(rows)
+        tip = "Lowest and highest value with a color or line of its own."
+        pair(row, "Values (a.u.):", "low", "high", tip, self._change_values)
+        self.scale = QComboBox()
+        for key, text in settings.MAP_SCALES.items():
+            self.scale.addItem(text, key)
+        self.scale.setCurrentIndex(
+            self.scale.findData(self.owner.settings["map_scale"])
+        )
+        self.scale.currentIndexChanged.connect(
+            lambda _: self.change("map_scale", self.scale.currentData())
+        )
+        self._labelled(row, "Levels:", self.scale)
+        self._spin(row, "map_steps", "Steps:", 1, 0)
+        row.addStretch(1)
+        row = self._row(rows)
+        tip = "Part of the plane that is shown. Draw Map calculates just this part."
+        pair(row, "Horizontal (Å):", *_SIDES[:2], tip, self._change_window)
+        pair(row, "Vertical (Å):", *_SIDES[2:], tip, self._change_window)
+        row.addStretch(1)
+        self.reset_button = QPushButton("Automatic")
+        self.reset_button.setToolTip("Empty all fields of this group")
+        self.reset_button.setAutoDefault(False)
+        self.reset_button.clicked.connect(self.reset_ranges)
+        row.addWidget(self.reset_button)
+        self._show_values()
+        return box
 
     @staticmethod
     def _row(layout):
@@ -318,18 +456,96 @@ class MapWindow(QDialog):
         return atoms, plane, self.owner.settings["map_margin"] / BOHR_TO_ANGSTROM
 
     def _show_automatic(self, *_):
-        """Show how many points the shorter side gets if its field is empty."""
+        """Show what is used for the fields that are empty."""
         coords = self.owner.wfn.coords
         atoms, plane, margin = self._plane(coords)
-        sides = section.axes(
-            coords, plane, atoms, margin, self.owner.settings["map_size"]
+        size = self.owner.settings["map_size"]
+        sides = section.axes(coords, plane, atoms, margin, size)
+        ends = [x for a in sides for x in (a[0], a[-1])]
+        for key, x in zip(_SIDES, ends):
+            self.fields[key].setPlaceholderText(f"{x * BOHR_TO_ANGSTROM:.2f}")
+        if self._window_is_valid():
+            window = self._window()
+            sides = section.axes(coords, plane, atoms, margin, size, window=window)
+            self.spins["map_size_short"].set_automatic(min(map(len, sides)))
+
+    # -- ranges -----------------------------------------------------------
+
+    def _window(self):
+        """The chosen limits of the map in bohr, None where they are automatic."""
+        numbers = [self.fields[key].number for key in _SIDES]
+        return tuple(None if x is None else x / BOHR_TO_ANGSTROM for x in numbers)
+
+    def _window_is_valid(self):
+        ends = [
+            float(field.placeholderText()) if field.number is None else field.number
+            for field in (self.fields[key] for key in _SIDES)
+        ]
+        return ends[1] - ends[0] >= 0.1 and ends[3] - ends[2] >= 0.1
+
+    def _new_plane(self, *_):
+        """Limits of another plane mean nothing here."""
+        for key in _SIDES:
+            self.fields[key].set_number(None)
+        self._show_automatic()
+
+    def _change_window(self):
+        self._show_automatic()
+        self._tell_about_ranges()
+        self.draw()
+
+    def _show_values(self):
+        """Show the range of the values for the chosen quantity."""
+        options, quantity = self.owner.settings, self.owner.settings["map_quantity"]
+        automatic = section.value_range(quantity, options["map_scale"])
+        for key, number in zip(("low", "high"), automatic):
+            self.fields[key].setPlaceholderText(f"{number:g}")
+            self.fields[key].set_number(options[f"map_{key}_{quantity}"])
+        self.spins["map_steps"].setEnabled(options["map_scale"] == "equal")
+
+    def _change_values(self):
+        quantity = self.owner.settings["map_quantity"]
+        self.owner.store_settings(
+            {
+                f"map_{key}_{quantity}": self.fields[key].number
+                for key in ("low", "high")
+            }
         )
-        self.spins["map_size_short"].set_automatic(min(map(len, sides)))
+        self._tell_about_ranges()
+        self._redraw()
+
+    def _values_are_valid(self):
+        options, quantity = self.owner.settings, self.owner.settings["map_quantity"]
+        low, high = (options[f"map_{key}_{quantity}"] for key in ("low", "high"))
+        low, high = section.value_range(quantity, options["map_scale"], low, high)
+        return low < high and (quantity != "rho" or high > 0)
+
+    def _tell_about_ranges(self):
+        text = ""
+        if not self._window_is_valid():
+            text = "The horizontal or vertical range is empty and is not used."
+        elif not self._values_are_valid():
+            text = "The range of the values is empty; the automatic one is used."
+        elif self.section is not None and any(x is not None for x in self._window()):
+            text = "Press Draw Map to calculate the chosen part with all grid points."
+        self.status.setText(text)
+
+    def reset_ranges(self):
+        for key in _SIDES:
+            self.fields[key].set_number(None)
+        for key in ("low", "high"):
+            self.fields[key].set_number(None)
+        self._show_automatic()
+        self._change_values()
 
     def calculate(self):
+        if not self._window_is_valid():
+            self._tell_about_ranges()
+            return
         wfn = self.owner.wavefunction()
         if wfn is None:
             return
+        window = self._window()
         atoms, plane, margin = self._plane(wfn.coords)
         offset = self.offset.value()
         names = ", ".join(
@@ -342,7 +558,9 @@ class MapWindow(QDialog):
         short = self.owner.settings["map_size_short"]
 
         def work(progress):
-            return section.compute(wfn, plane, atoms, margin, size, progress, short)
+            return section.compute(
+                wfn, plane, atoms, margin, size, progress, short, window
+            )
 
         self.owner.start(wfn, work, lambda done: self.take(done, title), self)
 
@@ -370,8 +588,33 @@ class MapWindow(QDialog):
         if key in ("map_margin", "map_size", "map_size_short"):
             self._show_automatic()
             return
+        if key in ("map_quantity", "map_scale"):
+            self._show_values()
+            self._tell_about_ranges()
+        if key in ("map_quantity", "map_scale", "map_steps", "map_opacity"):
+            self._redraw()
+        else:
+            self.draw()
+
+    def open_settings(self):
+        """How the maps look, apart from the drawing in the 3D view."""
+        if self.settings_dialog is None:
+            self.settings_dialog = MapSettingsDialog(
+                self.owner.settings, self.owner.map_presets, self
+            )
+            self.settings_dialog.changed.connect(self._change_look)
+            self.settings_dialog.finished.connect(self.owner.save_settings)
+        self.settings_dialog.show()
+        self.settings_dialog.raise_()
+
+    def _change_look(self, new):
+        self.owner.store_settings(new)
+        self._redraw()
+
+    def _redraw(self):
+        """Draw what the 3D view may show as well."""
         self.draw()
-        if self.in_3d.isChecked() and key in ("map_quantity", "map_opacity"):
+        if self.in_3d.isChecked():
             self.owner.draw()
 
     def draw(self):
@@ -383,29 +626,43 @@ class MapWindow(QDialog):
         ax = self.figure.add_subplot(111)
         ax.set_aspect("equal")
         u, v = done.a1 * BOHR_TO_ANGSTROM, done.a2 * BOHR_TO_ANGSTROM
-        values, levels = done.values(quantity), section.levels(quantity)
+        values, levels = done.values(quantity), map_levels(quantity, options)
         text = settings.MAP_QUANTITIES[quantity]
         if options["map_fill"]:
             filled = ax.contourf(
                 u, v, values, levels=levels, colors=level_colors(quantity, options), extend="both"
             )  # fmt: skip
-            shown = levels[::3] if quantity == "rho" else levels[::5]
+        if options["map_fill"] and options["map_colorbar"]:
+            step = max(1, round(len(levels) / 6))
+            zero = np.flatnonzero(levels == 0)  # always gets a number
+            shown = levels[zero[0] % step if len(zero) else 0 :: step]
             bar = self.figure.colorbar(filled, ax=ax, ticks=shown, shrink=0.8)
             bar.ax.set_yticklabels([f"{x:g}" for x in shown])
             bar.set_label(f"{text} / a.u.")
         if options["map_lines"]:
             inside = levels[(levels > values.min()) & (levels < values.max())]
             if len(inside):
-                ax.contour(
+                lines = ax.contour(
                     u, v, values, levels=inside, colors=options["color_map_lines"], linewidths=options["size_map_lines"],
                     linestyles=["dashed" if x < 0 else "solid" for x in inside],
                 )  # fmt: skip
+                if options["map_values"]:
+                    size = 0.8 * options["size_map_text"]
+                    ax.clabel(lines, fmt="%g", fontsize=size)
         self._mark(ax)
-        ax.set_xlim(u[0], u[-1])
-        ax.set_ylim(v[0], v[-1])
+        ends = [u[0], u[-1], v[0], v[-1]]
+        if self._window_is_valid():
+            chosen = [self.fields[key].number for key in _SIDES]
+            ends = [a if x is None else x for a, x in zip(ends, chosen)]
+        if ends[0] < ends[1] and ends[2] < ends[3]:
+            ax.set_xlim(*ends[:2])
+            ax.set_ylim(*ends[2:])
         ax.set_xlabel("Å")
         ax.set_ylabel("Å")
-        ax.set_title(f"{text}, {self.title}", fontsize=10)
+        if options["map_title"]:
+            ax.set_title(f"{text}, {self.title}", fontsize=10)
+        if not options["map_axes"]:
+            ax.set_axis_off()
         self.canvas.draw_idle()
 
     def _mark(self, ax):
@@ -498,7 +755,13 @@ class MapWindow(QDialog):
                 os.path.splitext(path)[1].lower()
             )
             note = {"metadata": {key: report.stamp()}} if key else {}
-            self.figure.savefig(path, dpi=300, **note)
+            options = self.owner.settings
+            self.figure.savefig(
+                path,
+                dpi=options["map_dpi"],
+                transparent=options["map_transparent"],
+                **note,
+            )
 
         self._save(
             "Save Map Image",
@@ -517,6 +780,8 @@ class MapWindow(QDialog):
         super().reject()
 
     def _leave(self):
+        if self.settings_dialog is not None:  # a change there would draw again
+            self.settings_dialog.close()
         # A queued redraw must not reach the canvas once Qt has deleted it.
         self.canvas._draw_pending = False
         self.in_3d.setChecked(False)

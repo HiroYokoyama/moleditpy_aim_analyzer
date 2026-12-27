@@ -103,12 +103,23 @@ and bond paths.
 - The contours are at 2, 4 and 8 times powers of ten (atomic units). For ∇²ρ, red is
   positive and blue is negative, where the density is concentrated. **Contour lines** adds lines,
   solid for positive and dashed for negative values.
-  Colors, line widths and sizes can be changed in **Drawing Settings...**.
+- **Range** limits the values that get a color, and the part of the plane that is shown. ρ and ∇²ρ
+  have values of their own. Empty fields are automatic and show the value used in gray. After a
+  change of the horizontal or vertical range, **Draw Map** calculates that part with all grid points.
+- **Levels** switches from the powers of ten to **Equal steps** between the two values.
+- **Map Settings...** sets how the map looks: two colors of your choice or a color map such as jet,
+  viridis or coolwarm for each quantity, line widths and sizes, values on contour lines, color bar,
+  title and axes, and the resolution and background of saved images. It has its own presets. For
+  ∇²ρ the middle of the colors is always at zero.
 - Atoms, critical points and bond paths are marked if they lie within the given distance of the
   plane; the others are left out.
 - **Atoms** draws a black dot at each nucleus, **Atom labels** the name beside it.
 - **Show in 3D view** draws the map on its plane in the main window.
 - **Export CSV...** writes the values with their positions, **Save Image...** a PNG, SVG or PDF.
+
+![Map Settings with the color map jet, and the map in its window and in the 3D view](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/map_settings.png)
+
+*∇²ρ of cubane with the color map jet and equal steps from −1 to 1.*
 
 Maps are not saved in the project file.
 
