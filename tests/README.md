@@ -3,7 +3,8 @@
 ## Sample outputs
 
 The files in `sample_outputs/` come from calculations of small textbook molecules (water,
-its dimer, triplet CH₂, the methyl radical, benzene, cubane, hydrogen iodide) made for this project with ORCA 6.1.1 and, where the
+its dimer, triplet CH₂, the methyl radical, benzene, cubane, hydrogen iodide and
+chloride, HeH⁺) made for this project with ORCA 6.1.1 and, where the
 name starts with `gaussian_`, with Gaussian 16 (B3LYP):
 
 | Files | Origin |
@@ -55,7 +56,7 @@ refinement of the boundaries):
 | Quantity | This plugin | Multiwfn, 0.10 bohr | Multiwfn, 0.06 bohr |
 |---|---|---|---|
 | q(O), water RHF/6-31G(d) | −1.1651 | −1.1682 | −1.1680 |
-| ∫∇²ρ over O, same | 0.0003 | 0.0067 | 0.0036 |
+| ∫∇²ρ over O, same | 0.0004 | 0.0067 | 0.0036 |
 | q(O), donor of the water dimer | −1.2576 | −1.2672 | −1.2650 |
 | q(H), benzene | 0.024 | 0.023 to 0.029 | |
 | DI(C, C) of a bond, benzene | 1.400 | 1.402 | |

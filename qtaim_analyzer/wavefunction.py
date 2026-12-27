@@ -54,6 +54,23 @@ def _number(text):
     return float(_NO_LETTER.sub("E", text.replace("D", "E").replace("d", "e")))
 
 
+def _atom_values(text):
+    """The coordinates and the charge behind the centre number of an atom line.
+
+    From 100 bohr on, a coordinate fills its F12.8 column and touches the last one, so
+    the numbers are told apart by their decimals, as many as the last one has.
+    """
+    place, _, charge = text.upper().partition("CHARGE")
+    decimals = re.search(r"\.(\d+)\s*$", place)
+    found = []
+    if decimals:
+        found = re.findall(rf"[-+]?\d*\.\d{{{len(decimals.group(1))}}}", place)
+    if "".join(found) != "".join(place.split()):  # exponents, or uneven decimals
+        found = _REAL.findall(place)
+    values = [_number(word) for word in found + _REAL.findall(charge)]
+    return values if len(values) == 4 else None
+
+
 def _integers(lines, count, highest):
     """The integers of an ASSIGNMENTS block; large ones touch in the I3 columns."""
     bodies = [line[20:].rstrip("\r\n") for line in lines]
@@ -115,21 +132,22 @@ class Wavefunction:
         the alpha orbitals first, so the energy falls once where the beta ones begin.
         """
         occ = self.occupations
+        full = occ > 1e-6  # empty orbitals say nothing about the spins
         if self.spins is not None:
             alpha = np.array([{"a": 1.0, "b": 0.0}.get(s, 0.5) for s in self.spins])
             return occ * alpha, occ * (1 - alpha)
         if occ.max(initial=0) > 1 + 1e-6:
             single = np.abs(occ - 1) < 1e-6
-            if single.any() and not np.isin(np.round(occ, 6), (1.0, 2.0)).all():
+            if single.any() and not np.isin(np.round(occ[full], 6), (1.0, 2.0)).all():
                 return None
             alpha = np.where(single, 1.0, occ / 2)
             return alpha, occ - alpha
-        if self.energies is None or not np.allclose(occ, 1):
+        if self.energies is None or not np.allclose(occ[full], 1):
             return None
-        falls = np.flatnonzero(np.diff(self.energies) < -1e-6)
-        if len(falls) > 1 or (len(falls) == 0 and len(occ) > 1):
+        falls = np.flatnonzero(np.diff(self.energies[full]) < -1e-6)
+        if len(falls) > 1 or (len(falls) == 0 and full.sum() > 1):
             return None
-        alpha = np.arange(len(occ)) <= (falls[0] if len(falls) else 0)
+        alpha = np.cumsum(full) <= (falls[0] if len(falls) else 0) + 1
         return occ * alpha, occ * ~alpha
 
     def missing_cores(self):
@@ -371,8 +389,8 @@ def parse_wfn(text):
         word = line.split(None, 1)[0].upper() if line.strip() else ""
         atom = _ATOM.match(line) if len(symbols) < n_nuclei else None
         if atom:
-            values = [_number(v) for v in _REAL.findall(atom.group(2))]
-            if len(values) != 4:
+            values = _atom_values(atom.group(2))
+            if values is None:
                 raise WfnError(f"The line of atom {len(symbols) + 1} cannot be read.")
             symbols.append(atom.group(1).capitalize())
             coords.append(values[:3])
@@ -476,6 +494,8 @@ def parse_wfx(text):
         coefficients = coefficients.reshape(n_orbitals, n_primitives)
     except ValueError as exc:
         raise WfnError("The orbital coefficients of the file cannot be read.") from exc
+    if not np.isfinite(coefficients).all():
+        raise WfnError("The file has orbital coefficients that are no numbers.")
     wfn = Wavefunction(
         symbols,
         sections.words("Nuclear Cartesian Coordinates", float, 3 * n_nuclei),

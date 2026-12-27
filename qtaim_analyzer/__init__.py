@@ -1,10 +1,11 @@
 """Plugin entry points and metadata for the QTAIM Analyzer plugin."""
 
 import logging
+import ntpath
 import os
 
 PLUGIN_NAME = "QTAIM Analyzer"
-PLUGIN_VERSION = "0.7.2"
+PLUGIN_VERSION = "0.7.3"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Atoms-in-molecules (QTAIM) analysis of wavefunction files (.wfn, .wfx): finds the bond, "
@@ -14,7 +15,7 @@ PLUGIN_DESCRIPTION = (
 )
 PLUGIN_CATEGORY = "Analysis"
 PLUGIN_TAGS = ["Analysis", "DFT"]
-PLUGIN_DEPENDENCIES = ["matplotlib"]
+PLUGIN_DEPENDENCIES = ["matplotlib>=3.6.2"]  # older ones fail with PySide6
 PLUGIN_OPTIONAL_DEPENDENCIES = []
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
 PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9"
@@ -26,12 +27,14 @@ _LOG = logging.getLogger(__name__)
 
 def _open_window(context):
     """Show the window, reusing an open one."""
-    from .gui import AimDialog
+    from .gui import AimDialog, discard
 
     window = context.get_window(WINDOW_ID)
     if window is None or not window.isVisible():
-        window = AimDialog(context, context.get_main_window())
+        old, window = window, AimDialog(context, context.get_main_window())
         context.register_window(WINDOW_ID, window)
+        if old is not None:
+            discard(old)  # it would keep its results
     window.show()
     window.raise_()
     window.activateWindow()
@@ -40,7 +43,8 @@ def _open_window(context):
 
 def _find_file(path, project):
     """*path*, or the file of that name beside *project*, or None."""
-    beside = os.path.join(os.path.dirname(project or ""), os.path.basename(path))
+    # ntpath knows the separators of all systems; the project may come from another one.
+    beside = os.path.join(os.path.dirname(project or ""), ntpath.basename(path))
     for candidate in (path, beside if project else ""):
         if candidate and os.path.isfile(candidate):
             return candidate

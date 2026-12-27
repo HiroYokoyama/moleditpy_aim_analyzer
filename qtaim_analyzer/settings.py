@@ -158,18 +158,20 @@ def sanitize(data):
             low, high = LIMITS[key]
             if key == "map_size_short" and value == 0:
                 out[key] = 0
-            elif not math.isnan(value):
-                out[key] = type(default)(min(max(value, low), high))
+                continue
+            value = min(max(value, low), high)  # first, as huge integers are no floats
+            if not math.isnan(value):
+                out[key] = type(default)(value)
     return out
 
 
 def _read():
     try:
-        with open(SETTINGS_FILE, encoding="utf-8") as handle:
+        with open(SETTINGS_FILE, encoding="utf-8-sig") as handle:
             data = json.load(handle)
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         _LOG.warning("QTAIM Analyzer: ignoring unreadable %s: %s", SETTINGS_FILE, exc)
         return {}
     return data if isinstance(data, dict) else {}
@@ -192,7 +194,10 @@ def load_presets():
 
 
 def save_settings(settings, presets):
-    """Write everything, replacing the file only once the new one is complete."""
+    """Write everything, replacing the file only once the new one is complete.
+
+    Returns whether that worked.
+    """
     temporary = SETTINGS_FILE + ".tmp"
     try:
         with open(temporary, "w", encoding="utf-8") as handle:
@@ -201,3 +206,9 @@ def save_settings(settings, presets):
         os.replace(temporary, SETTINGS_FILE)
     except OSError as exc:
         _LOG.warning("QTAIM Analyzer: saving %s failed: %s", SETTINGS_FILE, exc)
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass  # it was never written
+        return False
+    return True

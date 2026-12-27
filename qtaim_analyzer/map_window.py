@@ -39,6 +39,24 @@ _LAYERS = {
 }
 
 
+def with_ending(window, path, ending):
+    """*path* with *ending* if it has none, as not every file dialog adds it.
+
+    Empty if that file exists and the user keeps it.
+    """
+    if os.path.splitext(path)[1]:
+        return path
+    path += ending
+    if not os.path.exists(path):
+        return path
+    answer = QMessageBox.question(
+        window,
+        "QTAIM Analyzer",
+        f"{os.path.basename(path)} exists already. Replace it?",
+    )
+    return path if answer == QMessageBox.StandardButton.Yes else ""
+
+
 class _AutoSpin(QSpinBox):
     """A number that may be left empty; the value used then is shown in gray."""
 
@@ -139,7 +157,7 @@ class MapWindow(QDialog):
         self.resize(820, 760)
         layout = QVBoxLayout(self)
 
-        self.figure = Figure(layout="constrained")
+        self.figure = Figure(layout="compressed")
         self.canvas = FigureCanvasQTAgg(self.figure)
         layout.addWidget(NavigationToolbar2QT(self.canvas, self))
         layout.addWidget(self.canvas, 1)
@@ -333,9 +351,10 @@ class MapWindow(QDialog):
         self.section, self.title = done, title
         self.csv_button.setEnabled(True)
         self.image_button.setEnabled(True)
+        holds = "is parallel to" if "moved by" in title else "holds"
         self.status.setText(
-            "The atoms lie on a line: the map holds that line, the direction across it "
-            "was chosen freely."
+            f"The atoms lie on a line: the map {holds} that line, the direction across "
+            "it was chosen freely."
             if done.plane.arbitrary
             else ""
         )
@@ -450,6 +469,9 @@ class MapWindow(QDialog):
         name = "map" if ending == ".csv" else self.owner.settings["map_quantity"]
         start = f"{base}_{name}{ending}"
         path, _ = QFileDialog.getSaveFileName(self, caption, start, kinds)
+        if not path:
+            return
+        path = with_ending(self, path, ending)
         if not path:
             return
         try:

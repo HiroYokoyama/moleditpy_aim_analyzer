@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, qGray
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -35,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from . import PLUGIN_NAME, PLUGIN_VERSION, project, report, settings
 from .basins import integrate
+from .map_window import MapWindow, with_ending
 from .topology import analyze
 from .wavefunction import BOHR_TO_ANGSTROM, WfnError, read_wfn
 
@@ -103,6 +105,26 @@ class AnalysisWorker(QThread):
 
     def _report(self, stage, fraction):
         self.progress.emit(stage, int(100 * fraction))
+
+
+def discard(window):
+    """Delete a closed window, unless a message box may still be running in it."""
+    if QApplication.activeModalWidget() is None:
+        window.deleteLater()
+
+
+def no_default_button(window):
+    """Enter in a field must not press the first button of the window."""
+    for button in window.findChildren(QPushButton):
+        button.setAutoDefault(False)
+        button.setDefault(False)
+
+
+def shortened(name, length=50):
+    """A long file name without its middle; it would widen the window."""
+    if len(name) <= length:
+        return name
+    return f"{name[: length // 2]}…{name[-(length // 2 - 1) :]}"
 
 
 def build_molecule(wfn):
@@ -241,6 +263,7 @@ class DrawingSettingsDialog(QDialog):
         reset.clicked.connect(self.reset)
         buttons.rejected.connect(self.close)
         layout.addWidget(buttons)
+        no_default_button(self)
         self.refresh()
 
     # -- building ---------------------------------------------------------
@@ -417,6 +440,7 @@ class AimDialog(QDialog):
         self.map_window = None
         self._deliver = None  # takes the result of the running calculation
         self._molecule = None  # that of the file; the host gets a copy it may change
+        self._unread = None  # what a project held that could not be read, its molecule
         self._moved = None  # the status text from before the atoms were moved
         self._cancelled = False
         self._molecule_actors = {}  # name: (actor, its own opacity)
@@ -520,6 +544,7 @@ class AimDialog(QDialog):
         bottom.addWidget(self.export_button)
         bottom.addWidget(close_button)
         layout.addLayout(bottom)
+        no_default_button(self)
 
         # The host clears the 3D view on every redraw and does not tell plugins.
         self.timer = QTimer(self)
@@ -615,29 +640,49 @@ class AimDialog(QDialog):
 
     def state_for_project(self):
         """The file and the results, if their molecule is the one shown."""
-        if not self.path or not self.isVisible():
+        if not self.isVisible():
             return {}
-        if not self.is_shown():
+        if self._unread is not None and self.topology is None:
+            state, molecule = self._unread
+            current = self.context.current_molecule
+            if current is not None and same_geometry(molecule, current):
+                return state
+        if not self.path or not self.is_shown():
             return {}
-        state = {"wfn": os.path.abspath(self.path)}
+        # A path of another operating system stays as it is.
+        found = os.path.exists(self.path)
+        state = {"wfn": os.path.abspath(self.path) if found else self.path}
         if self.topology is not None:
             state["results"] = project.pack(self.wfn, self.topology, self.basins)
         return state
 
     def restore(self, path, results):
         """Show what a project holds: its results, or the file if there are none."""
+        from rdkit import Chem
+
         expected = self.context.current_molecule
+        unread = None
         if results is not None:
             try:
                 molecule, topology, basins = project.unpack(results)
             except ValueError as exc:
                 _LOG.warning("QTAIM Analyzer: the saved results are unusable: %s", exc)
+                if expected is not None:
+                    unread = {"wfn": path, "results": results}, Chem.Mol(expected)
             else:
                 if self.take(molecule, path, expected):
                     self.atoms_check.setChecked(basins is not None)
                     self.show_result(topology, basins)
                 return
         self.load_file(path, expected, new_document=False)
+        if unread is not None:
+            self._unread = unread  # saving the project again must not lose them
+            self.status.setText(
+                "The results saved in this project cannot be read: they are damaged or "
+                "from a newer version of the plugin. While this window is open, "
+                "saving the project keeps them until new ones are calculated.\n"
+                + self.status.text()
+            )
 
     def read(self, path):
         """The Wavefunction in *path*, or None after telling the user why not."""
@@ -702,6 +747,7 @@ class AimDialog(QDialog):
         self.close_map()
         self.clear_overlay()
         self.wfn, self.path = wfn, path
+        self._unread = None
         self._forget_results()
         self.points_check.setChecked(True)
         self.atoms_check.setChecked(False)
@@ -710,11 +756,12 @@ class AimDialog(QDialog):
         cores = wfn.all_electrons - wfn.electrons
         extra = f" and {cores:.0f} core electrons" if cores > 0.5 else " electrons"
         self.file_label.setText(
-            f"{name}: {len(wfn.symbols)} atoms, "
+            f"{shortened(name)}: {len(wfn.symbols)} atoms, "
             f"{wfn.electrons:g}{extra}. All values are in atomic units."
         )
+        self.file_label.setToolTip(path)
         try:
-            self.show_molecule()
+            self.show_molecule(expected)
         except (RuntimeError, ValueError, AttributeError) as exc:
             _LOG.exception("QTAIM Analyzer: showing the molecule of %s failed", path)
             QMessageBox.warning(
@@ -735,13 +782,19 @@ class AimDialog(QDialog):
             and same_geometry(self._molecule, current)
         )
 
-    def show_molecule(self):
+    def show_molecule(self, present=None):
+        """Show the molecule of the file, or *present*, the same one of a project.
+
+        That one keeps its bond orders, charges and other properties.
+        """
         from rdkit import Chem
 
         self._molecule = build_molecule(self.wfn)
         self._moved = None
-        shown = Chem.Mol(self._molecule)
-        self.context.current_molecule = shown
+        shown = present
+        if shown is None:
+            shown = Chem.Mol(self._molecule)
+            self.context.current_molecule = shown
         self.context.draw_molecule_3d(shown)
         self.note_molecule_actors()
         self.timer.start()
@@ -786,9 +839,11 @@ class AimDialog(QDialog):
             and (self.topology is None or self.topology.belongs_to(wfn))
         )
         if not same:
-            self.status.setText(
+            QMessageBox.warning(
+                self,
+                "QTAIM Analyzer",
                 f"{os.path.basename(self.path)} holds another molecule or calculation by now. "
-                "Open it with Open WFN/WFX File... to analyze it."
+                "Open it with Open WFN/WFX File... to analyze it.",
             )
             return None
         self.wfn = wfn
@@ -820,7 +875,10 @@ class AimDialog(QDialog):
             if atoms:
                 return new, integrate(wfn, maxima, progress=report)
             # Basins belong to the maxima they were integrated for.
-            same = len(maxima) == len(topology.of_kind("NCP"))
+            before = [p.position for p in topology.of_kind("NCP")]
+            same = len(maxima) == len(before) and np.allclose(
+                maxima, before, rtol=0, atol=0.01
+            )
             return new, basins if same else None
 
         def take(results):
@@ -897,7 +955,9 @@ class AimDialog(QDialog):
             self._progress = None
 
     def _work_ended(self):
-        self._worker = None
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            worker.deleteLater()  # it would keep the wavefunction and old results
         self._close_progress()
         self._update_buttons()
         if self._atoms_next:
@@ -905,8 +965,10 @@ class AimDialog(QDialog):
             self.integrate()
 
     def show_failure(self, message):
+        """Tell why it failed, unless it was cancelled meanwhile; old results stay."""
+        if self._worker is None or self._cancelled:
+            return
         self._close_progress()
-        self.status.setText("The calculation failed.")
         QMessageBox.critical(
             self, "QTAIM Analyzer", f"The calculation failed:\n{message}"
         )
@@ -947,7 +1009,10 @@ class AimDialog(QDialog):
                 "written by Gaussian includes them."
             )
         text += "\n" + report.calculated_with(topology, basins)
-        self.status.setText(text)
+        if self._moved is None:
+            self.status.setText(text)
+        else:  # shown once the atoms are back in place
+            self._moved = text
         self.export_button.setEnabled(True)
         self.draw()
         if self.map_window is not None:
@@ -960,8 +1025,10 @@ class AimDialog(QDialog):
             name, text = "qtaim", report.to_csv(self.wfn, self.topology)
             version = self.topology.version
         elif self.basins is None:
-            self.status.setText(
-                "Check the atomic charges and press Calculate to fill this table first."
+            QMessageBox.information(
+                self,
+                "QTAIM Analyzer",
+                "Check the atomic charges and press Calculate to fill this table first.",
             )
             return
         elif table is self.atom_table:
@@ -976,6 +1043,7 @@ class AimDialog(QDialog):
         title = "Export " + self.tabs.tabText(self.tabs.currentIndex())
         start = f"{os.path.splitext(self.path)[0]}_{name}.csv"
         path, _ = QFileDialog.getSaveFileName(self, title, start, "CSV files (*.csv)")
+        path = with_ending(self, path, ".csv") if path else ""
         if not path:
             return
         try:
@@ -995,8 +1063,6 @@ class AimDialog(QDialog):
         if self.wfn is None:
             return
         if self.map_window is None:
-            from .map_window import MapWindow
-
             self.map_window = MapWindow(self)
         self.map_window.show()
         self.map_window.raise_()
@@ -1006,7 +1072,7 @@ class AimDialog(QDialog):
         if self.map_window is not None:
             self._close_progress()  # it may be a child of the map window
             self.map_window.close()
-            self.map_window.deleteLater()
+            discard(self.map_window)
             self.map_window = None
 
     def draw_map(self):
@@ -1044,8 +1110,12 @@ class AimDialog(QDialog):
         """Write changed settings; called when a window closes, not on each change."""
         now = (self.settings, dict(self.presets))
         if now != self._saved_settings:
-            self._saved_settings = now
-            settings.save_settings(*now)
+            if settings.save_settings(*now):
+                self._saved_settings = now
+            else:
+                self.context.show_status_message(
+                    "QTAIM Analyzer: the settings could not be saved."
+                )
 
     # -- 3D view ----------------------------------------------------------
 
@@ -1072,6 +1142,9 @@ class AimDialog(QDialog):
         self.clear_overlay()
         if not self.is_shown():
             return
+        if self._moved is not None:  # the atoms are back in place
+            self.status.setText(self._moved)
+            self._moved = None
         options = self.settings
         self.refresh_molecule()
         if options["molecule"] == "aim":
@@ -1152,9 +1225,6 @@ class AimDialog(QDialog):
             if self.context.plotter is None or not self.host_has_redrawn():
                 return
             if self.is_shown():
-                if self._moved is not None:
-                    self.status.setText(self._moved)
-                    self._moved = None
                 self.draw()
                 return
             current = self.context.current_molecule
@@ -1212,12 +1282,14 @@ class AimDialog(QDialog):
 
     def _add_labels(self, name, positions, texts):
         options = self.settings
-        self.context.plotter.add_point_labels(
+        actor = self.context.plotter.add_point_labels(
             positions, texts, name=name, font_size=options["label_size"],
             bold=options["label_bold"], text_color=options["color_label"],
             shape=None, show_points=False, always_visible=True, pickable=False,
             reset_camera=False, render=False,
         )  # fmt: skip
+        # VTK leaves out labels that overlap, and a neighbour's would name the atom.
+        actor.GetMapper().SetPlaceAllLabels(True)
 
     def selected_point(self):
         """The critical point of the selected row, or None."""

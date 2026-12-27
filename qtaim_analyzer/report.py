@@ -135,7 +135,9 @@ def row(wfn, point):
         fixed(point.kinetic),
         fixed(point.potential),
         fixed(point.energy),
-        fixed(-point.potential / point.kinetic if point.kinetic > 1e-12 else None, 4),
+        fixed(
+            abs(point.potential) / point.kinetic if point.kinetic > 1e-12 else None, 4
+        ),
         fixed(None if length is None else length * BOHR_TO_ANGSTROM, 4),
     ]
 
@@ -170,5 +172,6 @@ def summary(wfn, topology):
         return text + "Poincaré–Hopf: n − b + r − c = 1, consistent."
     return text + (
         f"Poincaré–Hopf: n − b + r − c = {topology.euler}, not 1: "
-        "critical points are missing."
+        "critical points are missing, or lie where ρ is below 10⁻⁶ (between distant "
+        "molecules, inside large rings)."
     )
