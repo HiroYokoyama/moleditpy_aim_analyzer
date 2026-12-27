@@ -33,6 +33,7 @@ _LAYERS = {
     "map_fill": "Filled",
     "map_lines": "Contour lines",
     "map_atoms": "Atoms",
+    "map_labels": "Atom labels",
     "map_cps": "Critical points",
     "map_paths": "Bond paths",
 }
@@ -201,6 +202,9 @@ class MapWindow(QDialog):
             check.toggled.connect(lambda on, k=key: self.change(k, on))
             self.checks[key] = check
             row.addWidget(check)
+        self.checks["map_labels"].setToolTip("Without them, a dot marks each atom")
+        self.checks["map_labels"].setEnabled(owner.settings["map_atoms"])
+        self.checks["map_atoms"].toggled.connect(self.checks["map_labels"].setEnabled)
         row.addStretch(1)
         row = self._row(rows)
         self._spin(row, "map_tolerance", "Mark what lies within (Å):", 0.05, 2)
@@ -399,7 +403,11 @@ class MapWindow(QDialog):
         if options["map_atoms"]:
             wfn = self.owner.wfn
             for k, (x, y, height) in enumerate(flat(wfn.coords)):
-                if abs(height) <= reach:
+                if abs(height) > reach:
+                    continue
+                if not options["map_labels"]:
+                    ax.plot(x, y, "o", ms=options["size_map_points"], color="black")
+                else:
                     ax.text(
                         x, y, report.atom_label(wfn, k), ha="center", va="center",
                         fontsize=options["size_map_text"], clip_on=True,

@@ -61,6 +61,7 @@ DEFAULTS = {
     "map_fill": True,
     "map_lines": True,
     "map_atoms": True,
+    "map_labels": True,
     "map_cps": True,
     "map_paths": True,
     "map_margin": 2.0,

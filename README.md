@@ -103,6 +103,7 @@ and bond paths.
   Colors, line widths and sizes can be changed in **Drawing Settings...**.
 - Atoms, critical points and bond paths are marked if they lie within the given distance of the
   plane; the others are left out.
+- **Atom labels** turns the names of the atoms off; a black dot then marks each of them.
 - **Show in 3D view** draws the map on its plane in the main window.
 - **Export CSV...** writes the values with their positions, **Save Image...** a PNG, SVG or PDF.
 

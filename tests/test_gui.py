@@ -1090,3 +1090,22 @@ def test_grid_points_of_the_shorter_side(context, qapp):
     assert window.settings["map_size_short"] == 10
     short.clear()
     assert window.settings["map_size_short"] == 0 and used() == int(gray)
+
+
+def test_map_without_atom_labels(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.map_button.click()
+    view = window.map_window
+    view.spins["map_size"].setValue(40)
+    view.checks["map_paths"].setChecked(False)
+    map_and_wait(window, qapp)
+
+    def drawn():
+        ax = view.figure.axes[0]
+        return len(ax.texts), sum(x.get_color() == "black" for x in ax.lines)
+
+    assert drawn() == (3, 0)
+    view.checks["map_labels"].setChecked(False)
+    assert drawn() == (0, 3) and window.settings["map_labels"] is False
+    view.checks["map_atoms"].setChecked(False)
+    assert drawn() == (0, 0) and not view.checks["map_labels"].isEnabled()
