@@ -101,3 +101,21 @@ def test_levels_and_csv():
     last = [float(x) for x in rows[-1]]
     assert np.allclose(last[2:5], done.points[-1, -1] * BOHR_TO_ANGSTROM, atol=1e-5)
     assert np.isclose(last[5], done.rho[-1, -1]) and len(last) == len(rows[0])
+
+
+def test_grid_points_of_both_sides():
+    wfn = load("h2o_631gd.wfn")
+    plane = section.plane_through(*wfn.coords[:3])
+    first = section.axes(wfn.coords, plane, (0, 1, 2), 2.0, 60)
+    k = int(len(first[0]) > len(first[1]))  # the shorter side
+    assert len(first[1 - k]) == 60 and len(first[k]) < 60
+    assert np.allclose(np.diff(first[0])[0], np.diff(first[1])[0])
+    done = section.compute(wfn, plane, (0, 1, 2), 2.0, 60, short=25)
+    sides = (done.a1, done.a2)
+    assert len(sides[k]) == 25 and np.array_equal(sides[1 - k], first[1 - k])
+    assert done.rho.shape == (len(done.a2), len(done.a1))
+    flat = plane.project(wfn.coords)[:, k]
+    assert np.isclose(sides[k][0], flat.min() - 2) and np.isclose(
+        sides[k][-1], flat.max() + 2
+    )
+    assert np.isclose(done.rho[3, 7], wfn.density(done.points[3, 7][None])[0])

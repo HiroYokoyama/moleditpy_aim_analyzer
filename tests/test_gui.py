@@ -1058,3 +1058,35 @@ def test_damaged_presets():
             handle.write(text)
         assert settings.load_presets() == {}
         assert settings.load_settings() == settings.DEFAULTS
+
+
+def test_grid_points_of_the_shorter_side(context, qapp):
+    from PySide6.QtTest import QTest
+
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.map_button.click()
+    view = window.map_window
+    short = view.spins["map_size_short"]
+    view.spins["map_size"].setValue(60)
+
+    def used():
+        map_and_wait(window, qapp)
+        assert max(view.section.rho.shape) == 60
+        return min(view.section.rho.shape)
+
+    gray = short.lineEdit().placeholderText()
+    assert short.text() == "" and used() == int(gray)
+    view.spins["map_size"].setValue(120)
+    assert int(short.lineEdit().placeholderText()) > int(gray)
+    view.spins["map_size"].setValue(60)
+    short.stepUp()  # goes on from the gray number
+    assert short.value() == int(gray) + 10
+    short.selectAll()
+    QTest.keyClicks(short, "25")
+    assert window.settings["map_size_short"] == 25 and used() == 25
+    short.selectAll()
+    QTest.keyClicks(short, "3")
+    short.interpretText()
+    assert window.settings["map_size_short"] == 10
+    short.clear()
+    assert window.settings["map_size_short"] == 0 and used() == int(gray)

@@ -65,6 +65,7 @@ DEFAULTS = {
     "map_paths": True,
     "map_margin": 2.0,
     "map_size": 150,
+    "map_size_short": 0,  # 0: as many as the longer side asks for
     "map_tolerance": 0.2,
     "map_opacity": 0.9,
 }
@@ -94,6 +95,7 @@ LIMITS = {
     "size_map_text": (4, 40),
     "map_margin": (0.5, 10.0),
     "map_size": (40, 500),
+    "map_size_short": (10, 500),
     "map_tolerance": (0.01, 2.0),
     "map_opacity": (0.05, 1.0),
 }
@@ -153,7 +155,9 @@ def sanitize(data):
                 out[key] = value.lower()
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
             low, high = LIMITS[key]
-            if not math.isnan(value):
+            if key == "map_size_short" and value == 0:
+                out[key] = 0
+            elif not math.isnan(value):
                 out[key] = type(default)(min(max(value, low), high))
     return out
 

@@ -125,21 +125,34 @@ def _padded(atoms):
     return tuple(atoms + atoms[-1:] * (3 - len(atoms)))
 
 
-def compute(wfn, plane, chosen, margin, size, progress=None):
-    """Evaluate *wfn* on *plane*, around the *chosen* atoms and others close to it.
+def axes(coords, plane, chosen, margin, size, short=0):
+    """The grid positions along both directions of the map.
 
-    *size* is the number of grid points along the longer side.
+    *size* is the number of grid points along the longer side, *short* along the other
+    one. Without *short* the points are equally far apart in both directions.
     """
-    flat = plane.project(wfn.coords)
+    flat = plane.project(coords)
     inside = np.abs(flat[:, 2]) < _IN_PLANE
     inside[list(chosen)] = True
     low = flat[inside, :2].min(axis=0) - margin
     high = flat[inside, :2].max(axis=0) + margin
     spacing = float((high - low).max()) / (size - 1)
-    a1, a2 = (
+    out = [
         a + spacing * np.arange(int(np.ceil((b - a) / spacing - 1e-9)) + 1)
         for a, b in zip(low, high)
-    )
+    ]
+    if short:
+        k = int((high - low).argmin()) if np.ptp(high - low) > 1e-9 else 1
+        out[k] = np.linspace(low[k], high[k], short)
+    return tuple(out)
+
+
+def compute(wfn, plane, chosen, margin, size, progress=None, short=0):
+    """Evaluate *wfn* on *plane*, around the *chosen* atoms and others close to it.
+
+    *size* and *short* are the numbers of grid points, see `axes`.
+    """
+    a1, a2 = axes(wfn.coords, plane, chosen, margin, size, short)
     points = grid_points(plane, a1, a2).reshape(-1, 3)
     rho, laplacian = np.empty(len(points)), np.empty(len(points))
     for k in range(0, len(points), _BATCH):
