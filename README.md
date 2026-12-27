@@ -49,7 +49,8 @@ draws them with the bond paths in the 3D view of the main window.
 4. Select a row of the table to mark that critical point; **Unselect** removes the mark. **Export CSV...** saves the table that
    is shown.
 5. The charges and shared electrons of the atoms are off at first, because they take longer. They
-   can be added later. What is calculated already is grayed out until a file is opened again.
+   can be added later. When all that is checked is calculated, the button becomes **Recalculate** and
+   repeats it with the installed version. The old results stay until the new ones are complete.
 
 **Model** shows the molecule as the AIM model (small atoms, thin sticks), as usual, translucent
 or not at all. **Drawing Settings...** sets colors, sizes, opacity and labels. **Atom labels** there
@@ -66,7 +67,8 @@ a map. **Save As...** keeps the values of that window as a preset. The settings 
 | Path / A | Length of the bond path |
 
 The line under the table says whether the numbers of critical points satisfy the Poincaré–Hopf
-relation. If they do not, some are missing.
+relation. If they do not, some are missing. It also names the version of the plugin that
+calculated the results, which for those of a project can be an older one.
 
 ### Atoms
 

@@ -431,7 +431,6 @@ class AimDialog(QDialog):
         self.open_button.clicked.connect(self.choose_file)
         self.file_label = QLabel("No file loaded. All values are in atomic units.")
         self.calculate_button = QPushButton("Calculate")
-        self.calculate_button.setToolTip("Calculate what is checked below")
         self.calculate_button.setEnabled(False)
         self.calculate_button.clicked.connect(self.calculate)
         top.addWidget(self.open_button)
@@ -554,19 +553,27 @@ class AimDialog(QDialog):
         self.export_button.setEnabled(False)
 
     def _update_buttons(self):
-        """Gray out what is calculated already, and Calculate if nothing is left."""
+        """Calculate adds what is checked and missing; Recalculate repeats the rest."""
         free = self._worker is None
-        left = False
-        for check, result in (
-            (self.points_check, self.topology),
-            (self.atoms_check, self.basins),
-        ):
-            if result is not None:
-                check.setChecked(True)
-            check.setEnabled(free and result is None)
-            left = left or (check.isChecked() and result is None)
+        checks = (self.points_check, self.atoms_check)
+        for check in checks:
+            check.setEnabled(free)
         self.open_button.setEnabled(free)
-        self.calculate_button.setEnabled(free and left and self.wfn is not None)
+        wanted = any(check.isChecked() for check in checks)
+        again = wanted and not self._is_missing()
+        self.calculate_button.setText("Recalculate" if again else "Calculate")
+        self.calculate_button.setToolTip(
+            "Calculate what is checked below again, with this version of the plugin"
+            if again
+            else "Calculate what is checked below"
+        )
+        self.calculate_button.setEnabled(free and wanted and self.wfn is not None)
+
+    def _is_missing(self):
+        """Whether something that is checked has not been calculated yet."""
+        return (self.points_check.isChecked() and self.topology is None) or (
+            self.atoms_check.isChecked() and self.basins is None
+        )
 
     # -- loading ----------------------------------------------------------
 
@@ -627,6 +634,7 @@ class AimDialog(QDialog):
                 _LOG.warning("QTAIM Analyzer: the saved results are unusable: %s", exc)
             else:
                 if self.take(molecule, path, expected):
+                    self.atoms_check.setChecked(basins is not None)
                     self.show_result(topology, basins)
                 return
         self.load_file(path, expected, new_document=False)
@@ -787,14 +795,39 @@ class AimDialog(QDialog):
         return wfn
 
     def calculate(self):
-        """Calculate what is checked and not there yet."""
+        """Calculate what is checked and not there yet, or else all of it again."""
+        if not self._is_missing():
+            self.recalculate()
+            return
         if self.topology is not None:
-            if self.atoms_check.isChecked() and self.basins is None:
-                self.integrate()
+            self.integrate()
             return
         wfn = self.wavefunction() if self._worker is None else None
         if wfn is not None:
             self.start(wfn, lambda report: analyze(wfn, report), self.take_result, self)
+
+    def recalculate(self):
+        """Repeat what is checked; the old results stay until all new ones are there."""
+        points, atoms = self.points_check.isChecked(), self.atoms_check.isChecked()
+        wfn = self.wavefunction() if self._worker is None else None
+        if wfn is None or not (points or atoms):
+            return
+        topology, basins = self.topology, self.basins
+
+        def work(report):
+            new = analyze(wfn, report) if points else topology
+            maxima = [p.position for p in new.of_kind("NCP")]
+            if atoms:
+                return new, integrate(wfn, maxima, progress=report)
+            # Basins belong to the maxima they were integrated for.
+            same = len(maxima) == len(topology.of_kind("NCP"))
+            return new, basins if same else None
+
+        def take(results):
+            self.show_result(*results)
+            self.context.mark_project_modified()
+
+        self.start(wfn, work, take, self)
 
     def integrate(self):
         """Integrate the basins of the atoms."""
@@ -913,6 +946,7 @@ class AimDialog(QDialog):
                 "potential): values near these atoms are unreliable. A .wfx file "
                 "written by Gaussian includes them."
             )
+        text += "\n" + report.calculated_with(topology, basins)
         self.status.setText(text)
         self.export_button.setEnabled(True)
         self.draw()

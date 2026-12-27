@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -16,6 +17,7 @@ pv = pytest.importorskip("pyvista")
 from rdkit import Chem
 
 import qtaim_analyzer as plugin
+from qtaim_analyzer import report
 
 FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
 
@@ -276,8 +278,7 @@ def test_another_molecule_during_the_search(context, qapp):
 def test_progress_and_cancel(context, qapp):
     window = open_and_wait(context, qapp, "water_dimer.wfn")
     status, modified = window.status.text(), context.modified
-    assert not window.points_check.isEnabled()  # calculated already
-    assert not window.calculate_button.isEnabled()
+    assert window.calculate_button.text() == "Recalculate"
     window.atoms_check.setChecked(True)
     window.calculate_button.click()
     worker, progress = window._worker, window._progress
@@ -302,8 +303,7 @@ def test_progress_and_cancel(context, qapp):
     assert window._progress is None and context.modified == modified + 1
     assert all(text and 0 <= percent <= 100 for text, percent in stages)
     assert any("surfaces" in text for text, _ in stages)
-    assert not window.atoms_check.isEnabled()
-    assert not window.calculate_button.isEnabled()
+    assert window.calculate_button.text() == "Recalculate"
     open_file(
         context, os.path.join(FOLDER, "h2o_631gd.wfn")
     )  # everything is open again
@@ -375,7 +375,7 @@ def test_project_keeps_the_results(context, qapp, tmp_path):
     assert len(again["results"]["points"]) == len(state["results"]["points"])
 
     # The atoms do need it.
-    assert not window.points_check.isEnabled() and window.atoms_check.isEnabled()
+    assert window.points_check.isChecked() and not window.atoms_check.isChecked()
     window.atoms_check.setChecked(True)
     from qtaim_analyzer import gui
 
@@ -590,8 +590,8 @@ def test_integration_of_the_atoms(context, qapp, tmp_path, monkeypatch):
     window = reload(context, qapp, state, molecule)
     assert window.basins is not None and window.atom_table.rowCount() == 3
     for check in (window.points_check, window.atoms_check):  # known from the project
-        assert check.isChecked() and not check.isEnabled()
-    assert not window.calculate_button.isEnabled()
+        assert check.isChecked() and check.isEnabled()
+    assert window.calculate_button.text() == "Recalculate"
 
 
 def test_core_electrons_of_a_wfx_file_are_named(context, qapp):
@@ -1124,3 +1124,73 @@ def test_map_atoms_labels_and_lines(context, qapp):
     assert np.allclose(free_side(line, 0), [-1, 0])
     assert np.allclose(free_side(line, 1), [0.8, 0.8])  # between two neighbors
     assert np.allclose(free_side(line[:1], 0), [0.8, 0.8])
+
+
+def test_window_names_the_version_that_calculated(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+
+    def shown():
+        return window.status.text().splitlines()[-1]
+
+    assert shown() == f"Calculated with QTAIM Analyzer v{plugin.PLUGIN_VERSION}."
+    window.topology.version = "0.6.0"
+    window.show_result(window.topology)
+    assert shown() == "Calculated with QTAIM Analyzer v0.6.0."
+    window.topology.version = ""  # not noted before 0.6.0
+    window.show_result(window.topology)
+    assert shown().endswith("v0.5.0 or earlier.")
+
+    basins = SimpleNamespace(version="0.7.1")
+    window.topology.version = "0.6.0"
+    text = report.calculated_with(window.topology, basins)
+    assert "v0.6.0 (critical points) and v0.7.1 (atoms" in text
+
+
+def test_recalculate(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    button = window.calculate_button
+
+    def run():
+        button.click()
+        assert window._worker.wait(60000)
+        qapp.processEvents()
+
+    window.topology.version = "0.6.0"  # as from an older project
+    window.atoms_check.setChecked(True)
+    assert button.text() == "Calculate"  # only the atoms
+    run()
+    assert window.topology.version == "0.6.0" and window.basins is not None
+    charges = window.basins.charges
+    window.basins.version = "0.6.0"
+    window.show_result(window.topology, window.basins)
+    assert button.text() == "Recalculate" and button.isEnabled()
+
+    old, modified = (window.topology, window.basins), context.modified
+    button.click()
+    worker = window._worker
+    window._progress.canceled.emit()
+    assert worker.wait(60000)
+    qapp.processEvents()
+    assert (window.topology, window.basins) == old and context.modified == modified
+
+    run()
+    assert window.topology is not old[0] and window.basins is not old[1]
+    now = plugin.PLUGIN_VERSION
+    assert (window.topology.version, window.basins.version) == (now, now)
+    assert np.allclose(window.basins.charges, charges)
+    assert window.atom_table.rowCount() == 3 and context.modified == modified + 1
+    assert window.status.text().endswith(f"Calculated with QTAIM Analyzer v{now}.")
+
+    # Only what is checked is repeated; the rest stays.
+    topology, basins = window.topology, window.basins
+    window.atoms_check.setChecked(False)
+    assert button.text() == "Recalculate"
+    run()
+    assert window.topology is not topology and window.basins is basins
+    assert window.atom_table.rowCount() == 3
+    topology = window.topology
+    window.points_check.setChecked(False)
+    assert not button.isEnabled()
+    window.atoms_check.setChecked(True)
+    run()
+    assert window.topology is topology and window.basins is not basins
