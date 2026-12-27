@@ -266,3 +266,27 @@ def test_orbitals_on_the_grid():
     orbitals = wfn._orbitals(points, 1)[:4]
     for found, expected in zip(grid.plane(i), orbitals):
         np.testing.assert_allclose(found.reshape(len(found), -1).T, expected, atol=1e-7)
+
+
+def test_shallow_non_nuclear_attractors():
+    """Closely spaced NNAs with stiff ridges keep all electrons and symmetry."""
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    alpha, dist = 0.08, 5.0
+    core, valence = (2 * 2.0 / np.pi) ** 0.75, (2 * alpha / np.pi) ** 0.75
+    weight = 1.0 / np.sqrt(2 * (1 + np.exp(-0.5 * alpha * dist**2)))
+    wfn = Wavefunction(
+        ["Li", "Li"],
+        [[0, 0, -2.5], [0, 0, 2.5]],
+        [3.0, 3.0],
+        [0, 0, 1, 1],
+        [1, 1, 1, 1],
+        [2.0, alpha, 2.0, alpha],
+        [[core, 0, 0, 0], [0, 0, core, 0], [0, weight * valence, 0, weight * valence]],
+        [2.0, 2.0, 2.0],
+    )
+    maxima = [p.position for p in analyze(wfn).of_kind("NCP")]
+    assert len(maxima) == 2
+    result = integrate(wfn, maxima, rays=300)
+    assert result.electrons.sum() == pytest.approx(6.0, abs=3e-3)
+    assert result.electrons[2] == pytest.approx(result.electrons[3], abs=2e-3)
