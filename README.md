@@ -49,7 +49,9 @@ draws them with the bond paths in the 3D view of the main window.
 4. Select a row of the table to mark that critical point; **Unselect** removes the mark. **Export CSV...** saves the table that
    is shown.
 5. The charges and shared electrons of the atoms are off at first, because they take longer. They
-   can be added later. What is calculated already is grayed out until a file is opened again.
+   can be added later. What is calculated already is grayed out. When nothing is left, the button becomes
+   **Recalculate** and repeats the results with the installed version; the old ones stay until the
+   new ones are complete.
 
 **Model** shows the molecule as the AIM model (small atoms, thin sticks), as usual, translucent
 or not at all. **Drawing Settings...** sets colors, sizes, opacity and labels. **Atom labels** there

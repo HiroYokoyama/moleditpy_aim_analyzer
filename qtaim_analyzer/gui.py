@@ -431,7 +431,6 @@ class AimDialog(QDialog):
         self.open_button.clicked.connect(self.choose_file)
         self.file_label = QLabel("No file loaded. All values are in atomic units.")
         self.calculate_button = QPushButton("Calculate")
-        self.calculate_button.setToolTip("Calculate what is checked below")
         self.calculate_button.setEnabled(False)
         self.calculate_button.clicked.connect(self.calculate)
         top.addWidget(self.open_button)
@@ -554,7 +553,7 @@ class AimDialog(QDialog):
         self.export_button.setEnabled(False)
 
     def _update_buttons(self):
-        """Gray out what is calculated already, and Calculate if nothing is left."""
+        """Gray out what is calculated already, and offer to repeat it if that is all."""
         free = self._worker is None
         left = False
         for check, result in (
@@ -566,7 +565,16 @@ class AimDialog(QDialog):
             check.setEnabled(free and result is None)
             left = left or (check.isChecked() and result is None)
         self.open_button.setEnabled(free)
-        self.calculate_button.setEnabled(free and left and self.wfn is not None)
+        again = self.topology is not None and not left
+        self.calculate_button.setText("Recalculate" if again else "Calculate")
+        self.calculate_button.setToolTip(
+            "Calculate the results again, with this version of the plugin"
+            if again
+            else "Calculate what is checked below"
+        )
+        self.calculate_button.setEnabled(
+            free and (left or again) and self.wfn is not None
+        )
 
     # -- loading ----------------------------------------------------------
 
@@ -787,14 +795,36 @@ class AimDialog(QDialog):
         return wfn
 
     def calculate(self):
-        """Calculate what is checked and not there yet."""
+        """Calculate what is checked and not there yet, or everything again."""
         if self.topology is not None:
             if self.atoms_check.isChecked() and self.basins is None:
                 self.integrate()
+            else:
+                self.recalculate()
             return
         wfn = self.wavefunction() if self._worker is None else None
         if wfn is not None:
             self.start(wfn, lambda report: analyze(wfn, report), self.take_result, self)
+
+    def recalculate(self):
+        """Repeat what is there; the old results stay until all new ones are."""
+        wfn = self.wavefunction() if self._worker is None else None
+        if wfn is None:
+            return
+        atoms = self.basins is not None
+
+        def work(report):
+            topology = analyze(wfn, report)
+            if not atoms:
+                return topology, None
+            maxima = [p.position for p in topology.of_kind("NCP")]
+            return topology, integrate(wfn, maxima, progress=report)
+
+        def take(results):
+            self.show_result(*results)
+            self.context.mark_project_modified()
+
+        self.start(wfn, work, take, self)
 
     def integrate(self):
         """Integrate the basins of the atoms."""
