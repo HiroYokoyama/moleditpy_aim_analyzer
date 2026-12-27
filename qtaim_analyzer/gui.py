@@ -46,7 +46,11 @@ _ACTORS = [
     "aim_names-points",
 ]
 #: What the host draws on top of the molecule.
-_HOST_MARKS = ("selection_highlight",)
+_HOST_MARKS = (
+    "selection_highlight",
+    "move_group_highlight",
+    "move_selected_atoms_highlight",
+)
 _POLL_MS = 250
 _PROGRESS_AFTER_MS = 400  # shorter searches show no progress window
 _DASH = 0.12  # angstrom
@@ -427,6 +431,9 @@ class AimDialog(QDialog):
         """Show what a project holds: its results, or the file if there are none."""
         from rdkit import Chem
 
+        if self._worker is not None:
+            self._stop_worker()
+            self._update_buttons()
         expected = self.context.current_molecule
         unread = None
         if results is not None:
@@ -569,14 +576,19 @@ class AimDialog(QDialog):
         self.context.reset_3d_camera()
         self.draw()
 
+    def _host_actors(self):
+        plotter = self.context.plotter
+        return {
+            name: actor
+            for name, actor in (dict(plotter.actors) if plotter else {}).items()
+            if name not in _ACTORS and name not in _HOST_MARKS and actor.IsA("vtkActor")
+        }
+
     def note_molecule_actors(self):
         """Remember what the host drew for the molecule, with its own opacity."""
-        plotter = self.context.plotter
         before = self._molecule_actors
         self._molecule_actors = {}
-        for name, actor in (dict(plotter.actors) if plotter else {}).items():
-            if name in _ACTORS or name in _HOST_MARKS or not actor.IsA("vtkActor"):
-                continue
+        for name, actor in self._host_actors().items():
             known, opacity = before.get(name, (None, None))
             if known is not actor:  # the opacity of a known one may be changed already
                 opacity = actor.GetProperty().GetOpacity()
@@ -984,11 +996,8 @@ class AimDialog(QDialog):
 
     def host_has_redrawn(self):
         """Whether the actors of the molecule were replaced since they were noted."""
-        present = self.context.plotter.actors
-        return any(
-            present.get(name) is not actor
-            for name, (actor, _) in self._molecule_actors.items()
-        )
+        noted = {name: actor for name, (actor, _) in self._molecule_actors.items()}
+        return self._host_actors() != noted
 
     def refresh_molecule(self):
         if self.host_has_redrawn():
@@ -998,9 +1007,13 @@ class AimDialog(QDialog):
     def follow_host(self):
         """Put the overlay and the display mode back after the host has redrawn."""
         try:
-            if self.context.plotter is None or not self.host_has_redrawn():
+            redrawn = self.host_has_redrawn()
+            shown = self.is_shown()
+            if self.context.plotter is None or (
+                not redrawn and shown == (self._moved is None)
+            ):
                 return
-            if self.is_shown():
+            if shown:
                 self.draw()
                 return
             current = self.context.current_molecule
@@ -1102,12 +1115,7 @@ class AimDialog(QDialog):
         self._leave()
         super().reject()
 
-    def _leave(self):
-        """End the calculation and take the overlay away; may be called twice."""
-        self.timer.stop()
-        if self.settings_dialog is not None:  # a change there would draw again
-            self.settings_dialog.close()
-        self.save_settings()
+    def _stop_worker(self):
         self._atoms_next = False
         worker, self._worker = self._worker, None
         if worker is not None:
@@ -1120,7 +1128,16 @@ class AimDialog(QDialog):
                 signal.disconnect()
             worker.requestInterruption()
             worker.wait()
+            worker.deleteLater()
         self._close_progress()
+
+    def _leave(self):
+        """End the calculation and take the overlay away; may be called twice."""
+        self.timer.stop()
+        if self.settings_dialog is not None:  # a change there would draw again
+            self.settings_dialog.close()
+        self.save_settings()
+        self._stop_worker()
         try:
             self.close_map()
             self.apply_molecule_mode("normal")

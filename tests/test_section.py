@@ -139,6 +139,11 @@ def test_levels_of_a_range():
     assert values[3] == 0
     with pytest.raises(ValueError):
         section.levels("rho", low=2, high=1)
+    for scale in ("powers", "equal"):
+        with pytest.raises(ValueError):
+            section.levels("rho", scale, low=-2, high=-1)
+        with pytest.raises(ValueError):
+            section.levels("rho", scale, low=-1, high=0)
 
 
 def test_limits_of_the_map():

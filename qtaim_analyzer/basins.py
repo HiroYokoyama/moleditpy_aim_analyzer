@@ -140,7 +140,7 @@ def _directions(count):
 class _Field:
     """The density and its gradient, interpolated from the uniform grid."""
 
-    def __init__(self, grid, report, check):
+    def __init__(self, grid, report, check, maxima=()):
         occ = grid.wfn.occupations
         n = grid.shape[0]
         self.low = np.array([a[0] for a in grid.axes])
@@ -163,7 +163,14 @@ class _Field:
             fill, range(n), lambda done: report("Calculating the density...", done)
         )
         self.wfn = grid.wfn
-        self.near = np.where(grid.wfn.charges > 1, _NEAR[1], _NEAR[0])
+        extra = [np.reshape(m, (1, 3)) for m in maxima]
+        self.centers = np.vstack([grid.wfn.coords, *extra])
+        self.near = np.concatenate(
+            [
+                np.where(grid.wfn.charges > 1, _NEAR[1], _NEAR[0]),
+                np.full(len(extra), _NEAR[0]),
+            ]
+        )
         # Four neighbours along z, three numbers each, lie together in memory.
         self.runs = np.lib.stride_tricks.sliding_window_view(values.ravel(), 12)
         self.rho = rho.ravel()
@@ -184,10 +191,10 @@ class _Field:
     def direction(self, points):
         """Unit vectors uphill at *points*.
 
-        Near the nuclei the grid is too coarse for the interpolation, and there the
-        gradient comes from the wavefunction.
+        Near the nuclei and other maxima the grid is too coarse for the interpolation,
+        and there the gradient comes from the wavefunction.
         """
-        away = np.linalg.norm(points[:, None] - self.wfn.coords[None], axis=2)
+        away = np.linalg.norm(points[:, None] - self.centers[None], axis=2)
         near = (away < self.near).any(axis=1)
         out = np.empty((len(points), 3))
         if near.any():
@@ -223,13 +230,18 @@ def _capture_radii(wfn, centers, unit):
     radii = np.full(len(centers), 0.05)
     for a, center in enumerate(centers):
         no_core = tuple(center) in lacking
-        trial = np.arange(0.1, 3.1 if no_core else 1.6, 0.1)
+        trial = (
+            np.arange(0.1, 3.1, 0.1)
+            if no_core
+            else np.concatenate([[0.02, 0.05], np.arange(0.1, 1.6, 0.1)])
+        )
         points = center + trial[:, None, None] * unit[None]
         rho, grad = wfn.gradient(points.reshape(-1, 3))
         grad = grad.reshape(points.shape)
         falls = (np.einsum("rni,ni->rn", grad, unit) < 0).all(axis=1)
         others = np.linalg.norm(np.delete(centers, a, axis=0) - center, axis=1)
-        falls &= trial < others.min(initial=np.inf)
+        nearest_other = others.min(initial=np.inf)
+        falls &= trial < nearest_other
         if no_core:
             shell = int(np.median(rho.reshape(len(trial), -1), axis=1).argmax())
             falls[:shell] = False
@@ -244,6 +256,7 @@ def _capture_radii(wfn, centers, unit):
         last = first + (rises[0] if len(rises) else len(falls) - first) - 1
         if falls[first]:
             radii[a] = max(0.9 * trial[last], trial[first])
+        radii[a] = min(radii[a], 0.45 * nearest_other)
     return radii
 
 
@@ -256,17 +269,27 @@ def _owner(field, points, centers, radii, check, step=_STEP):
         away = np.linalg.norm(x[active, None] - centers[None], axis=2)
         inside = away < radii
         hit = inside.any(axis=1)
-        owner[active[hit]] = inside[hit].argmax(axis=1)
+        if hit.any():
+            owner[active[hit]] = np.where(inside[hit], away[hit], np.inf).argmin(axis=1)
         active = active[~hit]
         if not len(active):
             break
         check()
         at = x[active]
-        # The paths bend more sharply near the nuclei.
+        # The paths bend more sharply near the maxima.
         nearest = away[~hit].min(axis=1)
-        length = step * np.clip(nearest / _NEAR[1], 0.2, 1.0)[:, None]
-        middle = at + 0.5 * length * field.direction(at)
-        x[active] = at + length * field.direction(middle)
+        length = step * np.clip(nearest / _NEAR[1], 0.08, 1.0)[:, None]
+        d1 = field.direction(at)
+        middle = at + 0.5 * length * d1
+        d2 = field.direction(middle)
+        flip = (d1 * d2).sum(axis=1) < 0
+        if flip.any():
+            avg = d1 + d2
+            avg /= np.maximum(np.linalg.norm(avg, axis=1), 1e-30)[:, None]
+            move = np.where(flip[:, None], 0.25 * length * avg, length * d2)
+        else:
+            move = length * d2
+        x[active] = at + move
     return owner
 
 
@@ -386,7 +409,7 @@ def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
         if progress is not None:
             progress(text, fraction)
 
-    field = _Field(_Grid(wfn, _SPACING), report, check)
+    field = _Field(_Grid(wfn, _SPACING), report, check, maxima)
     n_nuclei, n_orb = len(wfn.coords), len(wfn.occupations)
     centers = np.vstack([wfn.coords, *(np.reshape(m, (1, 3)) for m in maxima)])
     real = np.concatenate([wfn.charges > 0, np.ones(len(maxima), dtype=bool)])

@@ -125,6 +125,17 @@ def _padded(atoms):
     return tuple(atoms + atoms[-1:] * (3 - len(atoms)))
 
 
+def automatic_limits(coords, plane, chosen, margin):
+    """The automatic low and high limits along both directions of *plane*."""
+    flat = plane.project(coords)
+    inside = np.abs(flat[:, 2]) < _IN_PLANE
+    inside[list(chosen)] = True
+    return (
+        flat[inside, :2].min(axis=0) - margin,
+        flat[inside, :2].max(axis=0) + margin,
+    )
+
+
 def axes(coords, plane, chosen, margin, size, short=0, window=(None,) * 4):
     """The grid positions along both directions of the map.
 
@@ -132,11 +143,7 @@ def axes(coords, plane, chosen, margin, size, short=0, window=(None,) * 4):
     one. Without *short* the points are equally far apart in both directions. *window*
     can replace the limits of the map: low and high along the first and second direction.
     """
-    flat = plane.project(coords)
-    inside = np.abs(flat[:, 2]) < _IN_PLANE
-    inside[list(chosen)] = True
-    low = flat[inside, :2].min(axis=0) - margin
-    high = flat[inside, :2].max(axis=0) + margin
+    low, high = automatic_limits(coords, plane, chosen, margin)
     low = np.array([a if x is None else x for a, x in zip(low, window[::2])])
     high = np.array([b if x is None else x for b, x in zip(high, window[1::2])])
     if (high <= low).any():
@@ -190,7 +197,7 @@ def levels(quantity, scale="powers", low=None, high=None, steps=20):
     "equal" divides the range from *low* to *high* into *steps*.
     """
     low, high = value_range(quantity, scale, low, high)
-    if low >= high:
+    if low >= high or (quantity == "rho" and high <= 0):
         raise ValueError("The range of the values is empty.")
     if scale == "equal":
         out = np.linspace(low, high, steps + 1)

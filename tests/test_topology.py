@@ -192,3 +192,20 @@ def test_version_of_saved_results(saved, text):
     assert len(lines) == 3 and "Calculated with" in lines[2] and text in lines[2]
     assert project.pack(wfn, project.unpack(data)[1])["version"] == version
     assert len(report.csv_header("water.wfn").splitlines()) == 2
+
+
+def test_ecp_without_core_density():
+    """Small-core ECPs keep bond paths; large-core ECPs without a BCP are not consistent."""
+    small = read_wfn(os.path.join(FOLDER, "gaussian_hi_ecp.wfx"))
+    small.core_centers = np.zeros(0, dtype=int)
+    small.core_exponents = small.core_coefficients = np.zeros(0)
+    found = analyze(small)
+    assert found.counts == (2, 1, 0, 0) and found.complete
+    bond = found.of_kind("BCP")[0]
+    assert bond.atoms == (0, 1) and bond.path_length == pytest.approx(3.0406, abs=1e-3)
+
+    for name in ("hi_lanl2dz.wfx", "gaussian_hi_lanl2dz.wfn"):
+        large = read_wfn(os.path.join(FOLDER, name))
+        incomplete = analyze(large)
+        assert not incomplete.complete
+        assert "not 1" in report.summary(large, incomplete)

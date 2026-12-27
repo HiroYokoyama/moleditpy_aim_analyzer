@@ -209,6 +209,10 @@ def _distance_from_zero(levels, scale):
     if scale == "equal":
         step = levels[1] - levels[0]
         middle = np.append(levels - step / 2, levels[-1] + step / 2)
+        if levels[0] > 0:
+            middle[0] = 0.0
+        if levels[-1] < 0:
+            middle[-1] = 0.0
         return middle / np.abs(middle).max()
     number = np.zeros(len(levels) + 1)  # zero for an end that holds both signs
     for i in range(len(number)):
@@ -241,20 +245,26 @@ def paint(ax, done, options, fill=True):
 
 
 def picture(done, options):
-    """The map without anything around it, as an array of RGB pixels for the 3D view.
+    """The map without anything around it, as an array of pixels for the 3D view.
 
     Colors given to the grid points alone would leave jagged borders between them.
     """
     sides = np.array([np.ptp(done.a1), np.ptp(done.a2)])
-    figure = Figure(figsize=_PICTURE_INCHES * sides / sides.max(), dpi=_PICTURE_DPI)
+    size = np.maximum(_PICTURE_INCHES * sides / sides.max(), 2 / _PICTURE_DPI)
+    figure = Figure(figsize=size, dpi=_PICTURE_DPI)
     canvas = FigureCanvasAgg(figure)
     ax = figure.add_axes((0, 0, 1, 1))
     ax.set_axis_off()
-    paint(ax, done, options)
+    fill = options["map_fill"]
+    if not fill:
+        figure.patch.set_alpha(0.0)
+        ax.patch.set_alpha(0.0)
+    paint(ax, done, options, fill)
     ax.set_xlim(done.a1[[0, -1]] * BOHR_TO_ANGSTROM)
     ax.set_ylim(done.a2[[0, -1]] * BOHR_TO_ANGSTROM)
     canvas.draw()
-    return np.array(canvas.buffer_rgba())[:, :, :3]
+    rgba = np.array(canvas.buffer_rgba())
+    return rgba[:, :, :3] if fill else rgba
 
 
 def surface(done):
@@ -276,6 +286,8 @@ class MapWindow(QDialog):
         self.owner = owner
         self.section = None
         self._picture = None  # section and settings of the last one, and its pixels
+        self._automatic = [0.0, 0.0, 0.0, 0.0]
+        self._drawn_window = None
         self.title = ""
         self.setWindowTitle("QTAIM 2D Map")
         self.resize(860, 860)
@@ -500,10 +512,12 @@ class MapWindow(QDialog):
         coords = self.owner.wfn.coords
         atoms, plane, margin = self._plane(coords)
         size = self.owner.settings["map_size"]
-        sides = section.axes(coords, plane, atoms, margin, size)
-        ends = [x for a in sides for x in (a[0], a[-1])]
-        for key, x in zip(_SIDES, ends):
-            self.fields[key].setPlaceholderText(f"{x * BOHR_TO_ANGSTROM:.2f}")
+        low, high = section.automatic_limits(coords, plane, atoms, margin)
+        self._automatic = [
+            float(x * BOHR_TO_ANGSTROM) for pair in zip(low, high) for x in pair
+        ]
+        for key, x in zip(_SIDES, self._automatic):
+            self.fields[key].setPlaceholderText(f"{x:.2f}")
         if self._window_is_valid():
             window = self._window()
             sides = section.axes(coords, plane, atoms, margin, size, window=window)
@@ -518,8 +532,10 @@ class MapWindow(QDialog):
 
     def _window_is_valid(self):
         ends = [
-            float(field.placeholderText()) if field.number is None else field.number
-            for field in (self.fields[key] for key in _SIDES)
+            auto if field.number is None else field.number
+            for auto, field in zip(
+                self._automatic, (self.fields[key] for key in _SIDES)
+            )
         ]
         return ends[1] - ends[0] >= 0.1 and ends[3] - ends[2] >= 0.1
 
@@ -528,6 +544,7 @@ class MapWindow(QDialog):
         for key in _SIDES:
             self.fields[key].set_number(None)
         self._show_automatic()
+        self._tell_about_ranges()
 
     def _change_window(self):
         self._show_automatic()
@@ -566,8 +583,16 @@ class MapWindow(QDialog):
             text = "The horizontal or vertical range is empty and is not used."
         elif not self._values_are_valid():
             text = "The range of the values is empty; the automatic one is used."
-        elif self.section is not None and any(x is not None for x in self._window()):
+        elif self.section is not None and self._window() != self._drawn_window:
             text = "Press Draw Map to calculate the chosen part with all grid points."
+        elif self.section is not None and self.section.plane.arbitrary:
+            holds = "is parallel to" if "moved by" in self.title else "holds"
+            text = (
+                f"The atoms lie on a line: the map {holds} that line, the direction "
+                "across it was chosen freely."
+            )
+        elif self.section is None:
+            text = "Choose the plane and press Draw Map."
         self.status.setText(text)
 
     def reset_ranges(self):
@@ -602,20 +627,15 @@ class MapWindow(QDialog):
                 wfn, plane, atoms, margin, size, progress, short, window
             )
 
-        self.owner.start(wfn, work, lambda done: self.take(done, title), self)
+        self.owner.start(wfn, work, lambda done: self.take(done, title, window), self)
 
-    def take(self, done, title):
+    def take(self, done, title, window=None):
         """Show a finished calculation."""
         self.section, self.title, self._picture = done, title, None
+        self._drawn_window = (None,) * 4 if window is None else window
         self.csv_button.setEnabled(True)
         self.image_button.setEnabled(True)
-        holds = "is parallel to" if "moved by" in title else "holds"
-        self.status.setText(
-            f"The atoms lie on a line: the map {holds} that line, the direction across "
-            "it was chosen freely."
-            if done.plane.arbitrary
-            else ""
-        )
+        self._tell_about_ranges()
         self.draw()
         if self.in_3d.isChecked():
             self.owner.draw()
@@ -627,6 +647,8 @@ class MapWindow(QDialog):
         self.owner.store_settings({key: value})
         if key in ("map_margin", "map_size", "map_size_short"):
             self._show_automatic()
+            if key == "map_margin":
+                self._tell_about_ranges()
             return
         if key in ("map_quantity", "map_scale"):
             self._show_values()
@@ -637,6 +659,7 @@ class MapWindow(QDialog):
             "map_steps",
             "map_opacity",
             "map_lines",
+            "map_fill",
         ):
             self._redraw()
         else:
@@ -821,6 +844,9 @@ class MapWindow(QDialog):
     def _leave(self):
         if self.settings_dialog is not None:  # a change there would draw again
             self.settings_dialog.close()
+        if self.owner._progress is not None and self.owner._progress.parent() is self:
+            self.owner.cancel()
+            self.owner._close_progress()
         # A queued redraw must not reach the canvas once Qt has deleted it.
         self.canvas._draw_pending = False
         self.in_3d.setChecked(False)

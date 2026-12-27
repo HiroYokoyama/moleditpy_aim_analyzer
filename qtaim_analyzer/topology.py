@@ -98,7 +98,9 @@ class Topology:
 
     @property
     def complete(self):
-        return self.euler == 1
+        return self.euler == 1 and (
+            not self.of_kind("CCP") or bool(self.of_kind("RCP"))
+        )
 
     def belongs_to(self, wfn):
         """Whether *wfn* has the densities noted at the points."""
@@ -164,12 +166,64 @@ def _nuclear_maxima(wfn):
     return np.where((done & near)[:, None], x, nuclei)
 
 
-def _merge(wfn, maxima, known, new):
+def _directions(count):
+    """Unit vectors spread evenly over the sphere (a Fibonacci lattice)."""
+    k = np.arange(count) + 0.5
+    z = 1 - 2 * k / count
+    turn = np.pi * (1 + np.sqrt(5)) * k
+    flat = np.sqrt(1 - z**2)
+    return np.stack([flat * np.cos(turn), flat * np.sin(turn), z], axis=1)
+
+
+def _ecp_radii(wfn):
+    """Exclusion and bond-path capture radii for real nuclei (bohr).
+
+    Without core electrons in the file, an ECP atom has a density hole or valence shell
+    around its nucleus; stationary points inside that shell are artifacts, and bond paths
+    end at the outer falling sphere when one exists.
+    """
+    real = np.flatnonzero(wfn.charges > 0)
+    exclude = np.full(len(real), _NUCLEUS_RADIUS)
+    capture = np.zeros(len(real))
+    missing = set(wfn.missing_cores())
+    if not missing:
+        return exclude, capture
+    unit = _directions(64)
+    trial = np.arange(0.05, 3.05, 0.05)
+    coords = wfn.coords[real]
+    for row, atom in enumerate(real):
+        if atom not in missing:
+            continue
+        center = wfn.coords[atom]
+        points = center + trial[:, None, None] * unit[None]
+        rho, grad = wfn.gradient(points.reshape(-1, 3))
+        grad = grad.reshape(points.shape)
+        falls = (np.einsum("rni,ni->rn", grad, unit) < 0).all(axis=1)
+        others = np.linalg.norm(np.delete(coords, row, axis=0) - center, axis=1)
+        falls &= trial < others.min(initial=np.inf)
+        shell = int(np.median(rho.reshape(len(trial), -1), axis=1).argmax())
+        falls[:shell] = False
+        if falls[shell : shell + 5].any():
+            first = shell + int(falls[shell:].argmax())
+            radius = max(_NUCLEUS_RADIUS, float(trial[first]))
+            exclude[row] = capture[row] = radius
+        else:
+            exclude[row] = max(_NUCLEUS_RADIUS, 1.05 * float(trial[shell]))
+    return exclude, capture
+
+
+def _merge(wfn, maxima, known, new, exclude=None):
     """*known* with the points of *new* that are neither in it nor belong to a nucleus."""
     points = list(known)
-    nuclei = np.vstack([wfn.coords[wfn.charges > 0], maxima])
+    real = wfn.coords[wfn.charges > 0]
+    nuclei = np.vstack([real, maxima])
+    radii = (
+        np.full(len(nuclei), _NUCLEUS_RADIUS)
+        if exclude is None
+        else np.concatenate([exclude, np.full(len(maxima), _NUCLEUS_RADIUS)])
+    )
     for x in new:
-        if np.linalg.norm(nuclei - x, axis=1).min() < _NUCLEUS_RADIUS:
+        if (np.linalg.norm(nuclei - x, axis=1) < radii).any():
             continue
         if points and np.linalg.norm(np.array(points) - x, axis=1).min() < _SAME_POINT:
             continue
@@ -225,7 +279,9 @@ def _classify(wfn, positions):
     return points
 
 
-def _trace(wfn, starts, attractors, ends_at, advance, step=0.04, limit=1500):
+def _trace(
+    wfn, starts, attractors, ends_at, advance, capture=None, step=0.04, limit=1500
+):
     """Follow the density uphill from *starts*; (path, attractor index or None) each.
 
     A path ends near an attractor or its point of *ends_at*, which completes it. One
@@ -235,6 +291,11 @@ def _trace(wfn, starts, attractors, ends_at, advance, step=0.04, limit=1500):
     paths = [[p.copy()] for p in x]
     ends = [None] * len(x)
     active = np.arange(len(x))
+    reach = (
+        np.full(len(attractors), 2 * step)
+        if capture is None
+        else np.maximum(capture, 2 * step)
+    )
 
     def direction(at):
         grad = wfn.gradient(at)[1]
@@ -255,17 +316,18 @@ def _trace(wfn, starts, attractors, ends_at, advance, step=0.04, limit=1500):
             np.linalg.norm(at[:, None] - attractors[None], axis=2),
             np.linalg.norm(at[:, None] - ends_at[None], axis=2),
         )
-        hit = dist.min(axis=1) < 2 * step
+        inside = dist < reach[None, :]
+        hit = inside.any(axis=1)
         for row, index in enumerate(active):
             paths[index].append(at[row].copy())
             if hit[row]:
-                ends[index] = int(dist[row].argmin())
+                ends[index] = int(np.where(inside[row], dist[row], np.inf).argmin())
                 paths[index].append(ends_at[ends[index]].copy())
         active = active[~hit]
     return [(np.array(p), e) for p, e in zip(paths, ends)]
 
 
-def _bond_paths(wfn, nuclear, points, advance):
+def _bond_paths(wfn, nuclear, points, advance, capture=None):
     bonds = [p for p in points if p.kind == "BCP"]
     if not bonds:
         return
@@ -276,8 +338,11 @@ def _bond_paths(wfn, nuclear, points, advance):
     others = [m[None] for m in maxima]
     attractors = np.vstack([nuclear, *others])
     ends_at = np.vstack([wfn.coords[real], *others])
+    radii = (
+        None if capture is None else np.concatenate([capture, np.zeros(len(maxima))])
+    )
     starts = [b.position + s * 0.02 * b.axis for b in bonds for s in (-1, 1)]
-    traced = _trace(wfn, starts, attractors, ends_at, advance)
+    traced = _trace(wfn, starts, attractors, ends_at, advance, radii)
     for bond, first, second in zip(bonds, traced[::2], traced[1::2]):
         halves = [
             (np.vstack([bond.position, path]), end) for path, end in (first, second)
@@ -307,7 +372,10 @@ def analyze(wfn, progress=None):
     n_nuclei = int(real.sum())
     advance = stage("Searching between the atoms...")
     nuclear = _nuclear_maxima(wfn)
-    positions = _merge(wfn, nuclear, [], _newton(wfn, _atom_seeds(wfn.coords), advance))
+    exclude, capture = _ecp_radii(wfn)
+    positions = _merge(
+        wfn, nuclear, [], _newton(wfn, _atom_seeds(wfn.coords), advance), exclude
+    )
     points = _classify(wfn, positions)
     rings = [p.position for p in points if p.kind == "RCP"]
     if len(rings) > 1:
@@ -315,15 +383,17 @@ def analyze(wfn, progress=None):
         seeds = [(a + b) / 2 for a, b in combinations(rings, 2)] + [
             np.mean(rings, axis=0)
         ]
-        positions = _merge(wfn, nuclear, positions, _newton(wfn, seeds, advance))
+        positions = _merge(
+            wfn, nuclear, positions, _newton(wfn, seeds, advance), exclude
+        )
         points = _classify(wfn, positions)
     if not Topology(points, n_nuclei).complete:
         advance = stage("Searching on a grid...")
         found = _newton(wfn, _grid_seeds(wfn.coords), advance)
-        positions = _merge(wfn, nuclear, positions, found)
+        positions = _merge(wfn, nuclear, positions, found, exclude)
         points = _classify(wfn, positions)
     points.sort(key=lambda p: -p.rho)  # numbers the maxima as in the final order
-    _bond_paths(wfn, nuclear, points, stage("Following the bond paths..."))
+    _bond_paths(wfn, nuclear, points, stage("Following the bond paths..."), capture)
     order = list(KIND_NAMES)
     points.sort(key=lambda p: (order.index(p.kind), p.atoms or (10**9,), -p.rho))
     numbers = dict.fromkeys(KIND_NAMES, 0)
