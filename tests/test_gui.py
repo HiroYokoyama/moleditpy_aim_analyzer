@@ -437,12 +437,14 @@ def test_map_before_and_after_the_search(context, qapp, tmp_path, monkeypatch):
     assert max(view.section.rho.shape) == 50 and window.topology is None
     assert "∇²ρ, plane through C" in view.figure.axes[0].get_title()
     assert len(view.figure.axes[0].texts) == 12  # every atom lies in the plane
-    assert not view.figure.axes[0].lines
+    assert len(view.figure.axes[0].lines) == 1  # the dots of the atoms
 
     calculate_and_wait(window, qapp)
-    assert len(view.figure.axes[0].lines) == 24 + 13  # half paths, BCPs and RCP
+    assert (
+        len(view.figure.axes[0].lines) == 24 + 13 + 1
+    )  # half paths, BCPs and RCP, atoms
     view.checks["map_paths"].setChecked(False)
-    assert len(view.figure.axes[0].lines) == 13
+    assert len(view.figure.axes[0].lines) == 13 + 1
     view.quantity.setCurrentIndex(view.quantity.findData("rho"))
     assert view.figure.axes[0].get_title().startswith("ρ")
     view.offset.setValue(1.0)
@@ -961,6 +963,7 @@ def test_map_colors(context, qapp):
     window = open_and_wait(context, qapp, "h2o_631gd.wfn")
     window.open_map()
     view = window.map_window
+    view.checks["map_lines"].setChecked(True)
     view.spins["map_size"].setValue(40)
     map_and_wait(window, qapp)
     view.in_3d.setChecked(True)
@@ -1092,20 +1095,32 @@ def test_grid_points_of_the_shorter_side(context, qapp):
     assert window.settings["map_size_short"] == 0 and used() == int(gray)
 
 
-def test_map_without_atom_labels(context, qapp):
+def test_map_atoms_labels_and_lines(context, qapp):
+    from qtaim_analyzer.map_window import free_side
+
     window = open_and_wait(context, qapp, "h2o_631gd.wfn")
     window.map_button.click()
     view = window.map_window
     view.spins["map_size"].setValue(40)
-    view.checks["map_paths"].setChecked(False)
     map_and_wait(window, qapp)
 
     def drawn():
         ax = view.figure.axes[0]
-        return len(ax.texts), sum(x.get_color() == "black" for x in ax.lines)
+        dots = [x for x in ax.lines if x.get_gid() == "atoms"]
+        return len(ax.texts), sum(len(x.get_xdata()) for x in dots)
 
-    assert drawn() == (3, 0)
+    assert drawn() == (3, 3)
+    filled = len(view.figure.axes[0].collections)
+    view.checks["map_lines"].setChecked(True)  # off at first
+    assert len(view.figure.axes[0].collections) == filled + 1
     view.checks["map_labels"].setChecked(False)
     assert drawn() == (0, 3) and window.settings["map_labels"] is False
     view.checks["map_atoms"].setChecked(False)
-    assert drawn() == (0, 0) and not view.checks["map_labels"].isEnabled()
+    assert drawn() == (0, 0)
+    view.checks["map_labels"].setChecked(True)
+    assert drawn() == (3, 0)
+
+    line = np.array([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]])
+    assert np.allclose(free_side(line, 0), [-1, 0])
+    assert np.allclose(free_side(line, 1), [0.8, 0.8])  # between two neighbors
+    assert np.allclose(free_side(line[:1], 0), [0.8, 0.8])

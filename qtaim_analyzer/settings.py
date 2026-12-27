@@ -59,7 +59,7 @@ DEFAULTS = {
     "size_map_text": 9,
     "map_quantity": "laplacian",
     "map_fill": True,
-    "map_lines": True,
+    "map_lines": False,
     "map_atoms": True,
     "map_labels": True,
     "map_cps": True,
