@@ -987,10 +987,10 @@ def test_map_colors(context, qapp):
     map_and_wait(window, qapp)
     view.in_3d.setChecked(True)
     before = context.plotter.actors["aim_map"]["rgb"].copy()
-    window.open_settings()
-    window.settings_dialog.set_value("color_map_positive", "#00ff00")
+    view.open_settings()
+    view.settings_dialog.set_value("color_map_positive", "#00ff00")
     assert (context.plotter.actors["aim_map"]["rgb"] != before).any()
-    window.settings_dialog.set_value("color_map_lines", "#123456")
+    view.settings_dialog.set_value("color_map_lines", "#123456")
     edges = [c.get_edgecolor() for c in view.figure.axes[0].collections]
     assert any(
         np.allclose(e[0][:3], [0x12 / 255, 0x34 / 255, 0x56 / 255])
@@ -998,19 +998,19 @@ def test_map_colors(context, qapp):
         if len(e)
     )
     for key, value in (("lines", 1.5), ("paths", 3.0), ("points", 9.0), ("text", 14)):
-        window.settings_dialog.spins["size_map_" + key].setValue(value)
+        view.settings_dialog.spins["size_map_" + key].setValue(value)
     ax = view.figure.axes[0]
     assert any(1.5 in c.get_linewidth() for c in ax.collections)
     assert {t.get_fontsize() for t in ax.texts} == {14}
     assert 3.0 in {line.get_linewidth() for line in ax.lines}
     assert 9.0 in {line.get_markersize() for line in ax.lines}
-    window.settings_dialog.reset()
+    view.settings_dialog.reset()
     assert window.settings["color_map_positive"] == "#d6604d"
     assert window.settings["map_size"] == 40
 
 
 def test_presets(context, qapp, monkeypatch):
-    from qtaim_analyzer import gui, settings
+    from qtaim_analyzer import settings, settings_window
 
     window = open_and_wait(context, qapp, "h2o_631gd.wfn")
     window.checks["RCP"].setChecked(False)
@@ -1018,7 +1018,9 @@ def test_presets(context, qapp, monkeypatch):
     dialog, choice = window.settings_dialog, window.settings_dialog.preset_choice
 
     def save(name):
-        monkeypatch.setattr(gui.QInputDialog, "getText", lambda *a, **k: (name, True))
+        monkeypatch.setattr(
+            settings_window.QInputDialog, "getText", lambda *a, **k: (name, True)
+        )
         dialog.save_preset()
 
     def choose(name):
@@ -1042,12 +1044,16 @@ def test_presets(context, qapp, monkeypatch):
     assert window.settings["show_RCP"] is False  # chosen in the main window
 
     warned, answers = [], []
-    monkeypatch.setattr(gui.QMessageBox, "warning", lambda *a: warned.append(a[-1]))
-    monkeypatch.setattr(gui.QMessageBox, "question", lambda *a: answers.pop())
+    monkeypatch.setattr(
+        settings_window.QMessageBox, "warning", lambda *a: warned.append(a[-1])
+    )
+    monkeypatch.setattr(
+        settings_window.QMessageBox, "question", lambda *a: answers.pop()
+    )
     save("default")
     save("   ")
     assert len(warned) == 2 and set(window.presets) == {"My paper", "Poster"}
-    buttons = gui.QMessageBox.StandardButton
+    buttons = settings_window.QMessageBox.StandardButton
     answers.append(buttons.No)
     save("Poster")  # keeps the old one
     assert window.presets["Poster"]["label_size"] == 30
@@ -1388,7 +1394,10 @@ def test_enter_presses_no_button(context, qapp):
 
     window = open_and_wait(context, qapp, "h2o_631gd.wfn")
     window.open_settings()
-    for dialog in (window, window.settings_dialog):
+    window.open_map()
+    window.map_window.open_settings()
+    dialogs = (window, window.settings_dialog, window.map_window.settings_dialog)
+    for dialog in dialogs:
         buttons = dialog.findChildren(QPushButton)
         buttons = [b for b in buttons if b.window() is dialog]
         assert buttons
@@ -1448,3 +1457,187 @@ def test_csv_without_an_ending(context, qapp, tmp_path, monkeypatch):
     window.export_csv()
     assert (tmp_path / "points.csv").read_text(encoding="utf-8").startswith("# Gen")
     assert not (tmp_path / "points").exists()
+
+
+def open_map(context, qapp, size=40):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.open_map()
+    window.map_window.spins["map_size"].setValue(size)
+    map_and_wait(window, qapp)
+    return window, window.map_window
+
+
+def type_in(field, text):
+    from PySide6.QtTest import QTest
+
+    field.selectAll()
+    field.insert(text)  # keyClicks knows ASCII only
+    QTest.keyClick(field, "\r")
+
+
+def test_range_of_the_values(context, qapp):
+    window, view = open_map(context, qapp)
+    view.in_3d.setChecked(True)
+    low, high = view.fields["low"], view.fields["high"]
+    assert (low.placeholderText(), high.placeholderText()) == ("-80", "80")
+    before = context.plotter.actors["aim_map"]["rgb"].copy()
+    section_before = view.section
+    type_in(low, "−0,5")  # a true minus sign and a comma
+    type_in(high, "0.5")
+    assert window.settings["map_low_laplacian"] == -0.5
+    assert (context.plotter.actors["aim_map"]["rgb"] != before).any()
+    assert view.section is section_before  # Enter started no calculation
+    assert window._worker is None
+    filled = view.figure.axes[0].collections[0]
+    assert filled.levels[-1] <= 0.5 and filled.levels[0] >= -0.5
+    for bad in ("abc", "nan", "inf", "1e999"):
+        type_in(low, bad)
+        assert low.text() == "-0.5"
+
+    type_in(low, "3")  # above the highest value
+    assert "empty" in view.status.text() and view.figure.axes
+    view.quantity.setCurrentIndex(view.quantity.findData("rho"))
+    assert low.text() == "" and low.placeholderText() == "0.001"  # its own range
+    assert "empty" not in view.status.text()
+    view.scale.setCurrentIndex(view.scale.findData("equal"))
+    assert low.placeholderText() == "0" and view.spins["map_steps"].isEnabled()
+    view.spins["map_steps"].setValue(4)
+    levels = view.figure.axes[0].collections[0].levels
+    assert np.allclose(levels[-5:], [0, 0.1, 0.2, 0.3, 0.4])
+    view.quantity.setCurrentIndex(view.quantity.findData("laplacian"))
+    assert low.text() == "3"
+    view.reset_button.click()
+    assert low.text() == "" and window.settings["map_low_laplacian"] is None
+
+
+def test_part_of_the_plane(context, qapp):
+    window, view = open_map(context, qapp)
+    whole = view.figure.axes[0].get_xlim()
+    assert np.isclose(
+        whole[0], float(view.fields["x_low"].placeholderText()), atol=0.01
+    )
+    type_in(view.fields["x_low"], "-0.5")
+    type_in(view.fields["x_high"], "1")
+    assert np.allclose(view.figure.axes[0].get_xlim(), (-0.5, 1))  # at once
+    assert "Draw Map" in view.status.text()
+    map_and_wait(window, qapp)
+    u = view.section.a1 * 0.529177210903
+    assert np.isclose(u[0], -0.5) and 1 <= u[-1] < 1.2
+    assert max(view.section.rho.shape) == 40
+
+    old = view.section
+    type_in(view.fields["x_high"], "-2")
+    assert "empty" in view.status.text()
+    view.calculate()
+    assert window._worker is None and view.section is old
+    view.atoms[0].setCurrentIndex(1)  # limits of another plane mean nothing
+    assert view.fields["x_high"].number is None
+    map_and_wait(window, qapp)
+
+
+def test_color_schemes(context, qapp):
+    from matplotlib import colormaps
+
+    from qtaim_analyzer import section, settings
+    from qtaim_analyzer.map_window import level_colors, map_levels
+
+    for name in settings.MAP_COLORS:
+        for quantity in settings.MAP_QUANTITIES:
+            options = {**settings.DEFAULTS, "map_colors_" + quantity: name}
+            colors = level_colors(quantity, options)
+            assert colors.shape == (len(section.levels(quantity)) + 1, 3)
+            options["map_reverse_" + quantity] = True
+            assert np.allclose(level_colors(quantity, options), colors[::-1])
+    # The middle of the colors stays at zero in a range that is not symmetric.
+    options = {
+        **settings.DEFAULTS, "map_colors_laplacian": "seismic", "map_scale": "equal",
+        "map_low_laplacian": -0.5, "map_high_laplacian": 2.0, "map_steps": 25,
+    }  # fmt: skip
+    levels, colors = (
+        map_levels("laplacian", options),
+        level_colors("laplacian", options),
+    )
+    zero = int(np.flatnonzero(levels == 0)[0])
+    assert colors[zero].argmax() == 2 and colors[zero + 1].argmax() == 0
+    assert colors[zero].min() < colors[zero].max()
+    assert not np.allclose(colors[-1], colors[0])
+    assert np.allclose(level_colors("rho", {**settings.DEFAULTS, "map_colors_rho": "jet"})[-1],
+                       colormaps["jet"](1.0)[:3])  # fmt: skip
+
+
+def test_map_settings_window(context, qapp, monkeypatch):
+    from qtaim_analyzer import settings, settings_window
+
+    window, view = open_map(context, qapp)
+    window.open_settings()
+    drawing = window.settings_dialog
+    assert not any("map" in key for key in (*drawing.colors, *drawing.spins))
+    view.settings_button.click()
+    dialog = view.settings_dialog
+    scheme = dialog.choices["map_colors_laplacian"]
+    assert dialog.colors["color_map_positive"].isEnabled()
+    scheme.setCurrentIndex(scheme.findData("jet"))
+    assert not dialog.colors["color_map_positive"].isEnabled()
+    assert dialog.colors["color_map_low"].isEnabled()  # of the other quantity
+    assert window.settings["map_colors_laplacian"] == "jet"
+    dialog.checks["map_colorbar"].setChecked(False)
+    dialog.checks["map_title"].setChecked(False)
+    dialog.checks["map_axes"].setChecked(False)
+    assert len(view.figure.axes) == 1 and view.figure.axes[0].get_title() == ""
+    assert not view.figure.axes[0].axison
+    view.checks["map_lines"].setChecked(True)
+    names = len(view.figure.axes[0].texts)
+    dialog.checks["map_values"].setChecked(True)
+    assert len(view.figure.axes[0].texts) > names
+
+    monkeypatch.setattr(
+        settings_window.QInputDialog, "getText", lambda *a, **k: ("Paper", True)
+    )
+    dialog.save_preset()
+    assert set(window.map_presets) == {"Paper"} and not window.presets
+    dialog.reset()
+    assert window.settings["map_colors_laplacian"] == "two"
+    assert len(view.figure.axes) == 2 and window.settings["map_size"] == 40
+    dialog.apply_preset("Paper")
+    window.close()
+    assert not dialog.isVisible()
+    assert settings.load_map_presets()["Paper"]["map_colors_laplacian"] == "jet"
+    assert settings.load_settings()["map_colorbar"] is False
+
+
+def test_image_options(context, qapp, monkeypatch, tmp_path):
+    from matplotlib.image import imread
+
+    from qtaim_analyzer import map_window
+
+    _, view = open_map(context, qapp)
+    view.open_settings()
+    path = str(tmp_path / "m.png")
+    monkeypatch.setattr(
+        map_window.QFileDialog, "getSaveFileName", lambda *a: (path, "")
+    )
+    view.settings_dialog.spins["map_dpi"].setValue(50)
+    view.save_image()
+    small = imread(path)
+    view.settings_dialog.spins["map_dpi"].setValue(100)
+    view.settings_dialog.checks["map_transparent"].setChecked(True)
+    view.save_image()
+    large = imread(path)
+    assert abs(large.shape[1] - 2 * small.shape[1]) <= 2
+    assert small[0, 0, 3] == 1 and large[0, 0, 3] == 0
+
+
+def test_presets_of_earlier_versions():
+    """Colors of the map were part of the drawing presets before 0.8.0."""
+    from qtaim_analyzer import settings
+
+    old = {"Map": {"color_map_low": "#111111"}, "Points": {"point_radius": 0.2}}
+    with open(settings.SETTINGS_FILE, "w", encoding="utf-8") as handle:
+        json.dump({"presets": old, "color_map_low": "#222222"}, handle)
+    assert set(settings.load_presets()) == {"Map", "Points"}
+    taken = settings.load_map_presets()
+    assert list(taken) == ["Map"] and taken["Map"]["color_map_low"] == "#111111"
+    assert settings.load_settings()["color_map_low"] == "#222222"
+    assert settings.save_settings(settings.load_settings(), settings.load_presets(), {})
+    assert settings.load_map_presets() == {}  # deleted ones do not come back
+    assert not set(settings.PRESET_KEYS) & set(settings.MAP_PRESET_KEYS)

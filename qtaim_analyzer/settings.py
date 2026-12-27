@@ -52,6 +52,7 @@ DEFAULTS = {
     "color_map_negative": "#4393c3",
     "color_map_low": "#ffffd9",
     "color_map_high": "#225ea8",
+    "color_map_zero": "#f7f7f7",
     "color_map_lines": "#000000",
     "size_map_lines": 0.6,
     "size_map_paths": 2.0,
@@ -75,6 +76,10 @@ DEFAULTS = {
     "map_high_rho": None,
     "map_low_laplacian": None,
     "map_high_laplacian": None,
+    "map_colors_rho": "two",
+    "map_colors_laplacian": "two",
+    "map_reverse_rho": False,
+    "map_reverse_laplacian": False,
     "map_values": False,
     "map_colorbar": True,
     "map_title": True,
@@ -127,7 +132,20 @@ MOLECULE_MODES = {
 MAP_QUANTITIES = {"laplacian": "∇²ρ", "rho": "ρ"}
 #: Where the colors and contour lines of a map change.
 MAP_SCALES = {"powers": "2, 4, 8 × 10ⁿ", "equal": "Equal steps"}
+#: The colors of a map: two chosen ones or a color map of matplotlib.
+MAP_COLORS = {
+    "two": "Two colors",
+    **{
+        name: name
+        for name in (
+            "jet", "turbo", "rainbow", "viridis", "plasma", "inferno", "magma",
+            "cividis", "hot", "gray", "RdBu", "coolwarm", "seismic", "bwr",
+        )
+    },
+}  # fmt: skip
 CHOICES = {
+    "map_colors_rho": MAP_COLORS,
+    "map_colors_laplacian": MAP_COLORS,
     "map_scale": MAP_SCALES,
     "label_content": LABEL_CONTENTS,
     "molecule": MOLECULE_MODES,
@@ -135,11 +153,26 @@ CHOICES = {
 }
 
 
-#: What a preset holds: the values of Drawing Settings, not what the windows choose.
+#: What a preset of Map Settings holds: how a map looks, not what it shows.
+MAP_PRESET_KEYS = [
+    key
+    for key in DEFAULTS
+    if key.startswith(("color_map_", "size_map_", "map_colors_", "map_reverse_"))
+] + [
+    "map_values",
+    "map_colorbar",
+    "map_title",
+    "map_axes",
+    "map_dpi",
+    "map_transparent",
+]
+#: What a preset of Drawing Settings holds, not what the main window chooses.
 PRESET_KEYS = [
     key
     for key in DEFAULTS
-    if not key.startswith(("show_", "map_")) and key != "molecule"
+    if not key.startswith(("show_", "map_"))
+    and key not in MAP_PRESET_KEYS
+    and key != "molecule"
 ]
 DEFAULT_PRESET = "Default"
 _NAME_LENGTH = 40
@@ -151,10 +184,10 @@ def preset_name(text):
     return "" if name.lower() == DEFAULT_PRESET.lower() else name
 
 
-def preset_values(values):
+def preset_values(values, keys=None):
     """The valid part of *values* that a preset holds; defaults for the rest."""
     clean = sanitize(values)
-    return {key: clean[key] for key in PRESET_KEYS}
+    return {key: clean[key] for key in keys or PRESET_KEYS}
 
 
 def sanitize(data):
@@ -200,19 +233,36 @@ def load_settings():
     return sanitize(_read())
 
 
-def load_presets():
-    """{name: values} of the presets the user has saved."""
-    saved = _read().get("presets")
+def _presets(saved, keys):
     if not isinstance(saved, dict):
         return {}
     return {
-        preset_name(name): preset_values(values)
+        preset_name(name): preset_values(values, keys)
         for name, values in saved.items()
         if preset_name(name) and isinstance(values, dict)
     }
 
 
-def save_settings(settings, presets):
+def load_presets():
+    """{name: values} of the presets the user has saved in Drawing Settings."""
+    return _presets(_read().get("presets"), PRESET_KEYS)
+
+
+def load_map_presets():
+    """The same for Map Settings.
+
+    Before 0.8.0 both were one; the presets of that time with other than the default
+    colors and sizes of a map are taken over.
+    """
+    data = _read()
+    if "map_presets" in data:
+        return _presets(data["map_presets"], MAP_PRESET_KEYS)
+    old = _presets(data.get("presets"), MAP_PRESET_KEYS)
+    default = preset_values({}, MAP_PRESET_KEYS)
+    return {name: values for name, values in old.items() if values != default}
+
+
+def save_settings(settings, presets, map_presets):
     """Write everything, replacing the file only once the new one is complete.
 
     Returns whether that worked.
@@ -220,7 +270,11 @@ def save_settings(settings, presets):
     temporary = SETTINGS_FILE + ".tmp"
     try:
         with open(temporary, "w", encoding="utf-8") as handle:
-            data = {**sanitize(settings), "presets": presets}
+            data = {
+                **sanitize(settings),
+                "presets": presets,
+                "map_presets": map_presets,
+            }
             json.dump(data, handle, indent=2)
         os.replace(temporary, SETTINGS_FILE)
     except OSError as exc:

@@ -6,6 +6,7 @@ import logging
 import os
 
 import numpy as np
+from matplotlib import colormaps
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.colors import to_rgb
 from matplotlib.figure import Figure
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import report, section, settings
+from .settings_window import MapSettingsDialog
 from .wavefunction import BOHR_TO_ANGSTROM
 
 _LOG = logging.getLogger(__name__)
@@ -38,12 +40,6 @@ _LAYERS = {
     "map_labels": "Atom labels",
     "map_cps": "Critical points",
     "map_paths": "Bond paths",
-}
-_FRAME = {
-    "map_colorbar": "Color bar",
-    "map_title": "Title",
-    "map_axes": "Axes",
-    "map_values": "Values on contour lines",
 }
 _SIDES = ("x_low", "x_high", "y_low", "y_high")
 
@@ -178,18 +174,26 @@ def map_levels(quantity, options):
 def level_colors(quantity, options):
     """One RGB color for each interval between the levels and for both ends.
 
-    ∇²ρ goes from white near zero over the chosen color to a dark shade of it.
+    The middle of the colors is always at ∇²ρ = 0. With two colors, ∇²ρ goes from the
+    color for zero over the chosen one to a dark shade of it.
     """
     levels = map_levels(quantity, options)
     at, where = np.linspace(0, 1, len(levels) + 1), [0, 1]
+    if quantity == "laplacian":
+        at = 0.5 + 0.5 * _distance_from_zero(levels, options["map_scale"])
+    if options["map_reverse_" + quantity]:
+        at = 1 - at
+    name = options["map_colors_" + quantity]
+    if name != "two":
+        return colormaps[name](at)[:, :3]
     if quantity == "rho":
         stops = [to_rgb(options["color_map_low"]), to_rgb(options["color_map_high"])]
     else:
         positive = np.array(to_rgb(options["color_map_positive"]))
         negative = np.array(to_rgb(options["color_map_negative"]))
-        stops = [0.6 * negative, negative, [0.97] * 3, positive, 0.6 * positive]
+        zero = to_rgb(options["color_map_zero"])
+        stops = [0.6 * negative, negative, zero, positive, 0.6 * positive]
         where = [0, 0.18, 0.5, 0.82, 1]
-        at = 0.5 + 0.5 * _distance_from_zero(levels, options["map_scale"])
     return np.stack([np.interp(at, where, c) for c in np.transpose(stops)], axis=1)
 
 
@@ -313,14 +317,6 @@ class MapWindow(QDialog):
             row.addWidget(check)
         row.addStretch(1)
         row = self._row(rows)
-        for key, text in _FRAME.items():
-            check = QCheckBox(text)
-            check.setChecked(owner.settings[key])
-            check.toggled.connect(lambda on, k=key: self.change(k, on))
-            self.checks[key] = check
-            row.addWidget(check)
-        row.addStretch(1)
-        row = self._row(rows)
         self._spin(row, "map_tolerance", "Mark what lies within (Å):", 0.05, 2)
         self.spins["map_tolerance"].setToolTip(
             "Atoms, critical points and bond paths farther from the plane are left out"
@@ -337,13 +333,11 @@ class MapWindow(QDialog):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         row = self._row(layout)
-        self._spin(row, "map_dpi", "Image resolution (dpi):", 50, 0)
-        self.transparent = QCheckBox("Transparent background")
-        self.transparent.setChecked(owner.settings["map_transparent"])
-        self.transparent.toggled.connect(
-            lambda on: owner.store_settings({"map_transparent": on})
-        )
-        row.addWidget(self.transparent)
+        self.settings_button = QPushButton("Map Settings...")
+        self.settings_button.setToolTip("Colors, lines, sizes and saved images")
+        self.settings_button.clicked.connect(self.open_settings)
+        self.settings_dialog = None
+        row.addWidget(self.settings_button)
         row.addStretch(1)
         self.csv_button = QPushButton("Export CSV...")
         self.csv_button.clicked.connect(self.export_csv)
@@ -351,7 +345,12 @@ class MapWindow(QDialog):
         self.image_button.clicked.connect(self.save_image)
         close_button = QPushButton("Close")
         close_button.clicked.connect(self.close)
-        for button in (self.csv_button, self.image_button, close_button):
+        for button in (
+            self.settings_button,
+            self.csv_button,
+            self.image_button,
+            close_button,
+        ):
             button.setAutoDefault(False)
             row.addWidget(button)
         self.csv_button.setEnabled(False)
@@ -589,8 +588,6 @@ class MapWindow(QDialog):
         if key in ("map_margin", "map_size", "map_size_short"):
             self._show_automatic()
             return
-        if key == "map_dpi":
-            return
         if key in ("map_quantity", "map_scale"):
             self._show_values()
             self._tell_about_ranges()
@@ -598,6 +595,21 @@ class MapWindow(QDialog):
             self._redraw()
         else:
             self.draw()
+
+    def open_settings(self):
+        """How the maps look, apart from the drawing in the 3D view."""
+        if self.settings_dialog is None:
+            self.settings_dialog = MapSettingsDialog(
+                self.owner.settings, self.owner.map_presets, self
+            )
+            self.settings_dialog.changed.connect(self._change_look)
+            self.settings_dialog.finished.connect(self.owner.save_settings)
+        self.settings_dialog.show()
+        self.settings_dialog.raise_()
+
+    def _change_look(self, new):
+        self.owner.store_settings(new)
+        self._redraw()
 
     def _redraw(self):
         """Draw what the 3D view may show as well."""
@@ -766,6 +778,8 @@ class MapWindow(QDialog):
         super().reject()
 
     def _leave(self):
+        if self.settings_dialog is not None:  # a change there would draw again
+            self.settings_dialog.close()
         # A queued redraw must not reach the canvas once Qt has deleted it.
         self.canvas._draw_pending = False
         self.in_3d.setChecked(False)

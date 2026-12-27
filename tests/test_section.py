@@ -119,3 +119,36 @@ def test_grid_points_of_both_sides():
         sides[k][-1], flat.max() + 2
     )
     assert np.isclose(done.rho[3, 7], wfn.density(done.points[3, 7][None])[0])
+
+
+def test_levels_of_a_range():
+    old = [m * 10.0**e for e in range(-3, 2) for m in (2, 4, 8)]
+    assert np.allclose(section.levels("rho"), [0.001, *old])
+    assert np.allclose(section.levels("laplacian")[15:], [0, *old])
+    assert np.allclose(
+        section.levels("rho", low=0.01, high=0.1), [0.01, 0.02, 0.04, 0.08]
+    )
+    assert np.allclose(section.levels("rho", "equal", 0, 1, 4), [0, 0.25, 0.5, 0.75, 1])
+    for quantity in ("rho", "laplacian"):
+        for scale in ("powers", "equal"):
+            for low, high in ((None, None), (0, 1e-5), (-3, 7), (1, 1e6), (0.3, 0.31)):
+                values = section.levels(quantity, scale, low, high, 7)
+                assert len(values) > 1 and (np.diff(values) > 0).all()
+                assert np.isfinite(values).all()
+    values = section.levels("laplacian", "equal", -0.3, 0.3, 6)
+    assert values[3] == 0
+    with pytest.raises(ValueError):
+        section.levels("rho", low=2, high=1)
+
+
+def test_limits_of_the_map():
+    wfn = load("h2o_631gd.wfn")
+    plane = section.plane_through(*wfn.coords[:3])
+    a1, a2 = section.axes(
+        wfn.coords, plane, (0, 1, 2), 2.0, 50, window=(-1, 1, None, 0.5)
+    )
+    whole = section.axes(wfn.coords, plane, (0, 1, 2), 2.0, 50)
+    assert np.isclose(a1[0], -1) and 1 <= a1[-1] < 1 + a1[1] - a1[0]
+    assert np.isclose(a2[0], whole[1][0]) and max(len(a1), len(a2)) == 50
+    with pytest.raises(ValueError):
+        section.axes(wfn.coords, plane, (0, 1, 2), 2.0, 50, window=(1, -1, None, None))
