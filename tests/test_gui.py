@@ -1785,3 +1785,41 @@ def test_map_single_bound_thin_3d_and_close_while_drawing(context, qapp):
     assert worker.wait(5000)
     qapp.processEvents()
     assert window._worker is None and window.open_button.isEnabled()
+
+
+def test_zero_host_actors_move_highlights_and_restore_during_worker(context, qapp):
+    # Wireframe on a 0-bond molecule (0 host vtkActors) still tracks host molecule swaps.
+    context.draw_molecule_3d = lambda _mol: context.plotter.actors.clear()
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    for mark_name in ("move_group_highlight", "move_selected_atoms_highlight"):
+        mark = pv.Actor()
+        mark.GetProperty().SetOpacity(0.3)
+        context.plotter.actors[mark_name] = mark
+    window.note_molecule_actors()
+    window.apply_molecule_mode("aim")
+    assert window._molecule_actors == {}
+    assert context.plotter.actors["move_group_highlight"].GetVisibility()
+
+    context.current_molecule = Chem.MolFromSmiles("C")
+    context.plotter.actors.clear()
+    context.plotter.actors["atoms"] = pv.Actor()
+    window.follow_host()
+    assert window.topology is None and window.table.rowCount() == 0
+
+    # Restoring a project while a worker is active stops the old calculation cleanly.
+    context.draw_molecule_3d = lambda _mol: (
+        context.plotter.actors.clear(),
+        context.plotter.actors.__setitem__("atoms", pv.Actor()),
+    )
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    water_state = json.loads(json.dumps(context.save()))
+    water_mol = context.current_molecule
+
+    window.load_file(os.path.join(FOLDER, "cubane.wfn"))
+    window.calculate_button.click()
+    old_worker = window._worker
+    context.load(water_state)
+    context.current_molecule = water_mol
+    qapp.processEvents()
+    assert old_worker.isFinished() and window._worker is None
+    assert window.wfn.symbols == ["O", "H", "H"] and window.table.rowCount() == 2
