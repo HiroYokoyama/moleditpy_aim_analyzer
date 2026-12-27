@@ -69,6 +69,18 @@ DEFAULTS = {
     "map_size_short": 0,  # 0: as many as the longer side asks for
     "map_tolerance": 0.2,
     "map_opacity": 0.9,
+    "map_scale": "powers",
+    "map_steps": 20,
+    "map_low_rho": None,  # None: automatic, see section.value_range
+    "map_high_rho": None,
+    "map_low_laplacian": None,
+    "map_high_laplacian": None,
+    "map_values": False,
+    "map_colorbar": True,
+    "map_title": True,
+    "map_axes": True,
+    "map_dpi": 300,
+    "map_transparent": False,
 }
 #: What a label can say, and how the settings window calls it.
 LABEL_CONTENTS = {
@@ -99,7 +111,11 @@ LIMITS = {
     "map_size_short": (10, 500),
     "map_tolerance": (0.01, 2.0),
     "map_opacity": (0.05, 1.0),
+    "map_steps": (2, 60),
+    "map_dpi": (50, 1200),
 }
+#: Limits of the numbers that can be left out.
+_ANY_NUMBER = (-1e6, 1e6)
 #: How the molecule itself is shown.
 MOLECULE_MODES = {
     "aim": "AIM model",  # small atoms and thin sticks, drawn by this plugin
@@ -109,7 +125,10 @@ MOLECULE_MODES = {
 }
 #: What a 2D map can show.
 MAP_QUANTITIES = {"laplacian": "∇²ρ", "rho": "ρ"}
+#: Where the colors and contour lines of a map change.
+MAP_SCALES = {"powers": "2, 4, 8 × 10ⁿ", "equal": "Equal steps"}
 CHOICES = {
+    "map_scale": MAP_SCALES,
     "label_content": LABEL_CONTENTS,
     "molecule": MOLECULE_MODES,
     "map_quantity": MAP_QUANTITIES,
@@ -155,13 +174,13 @@ def sanitize(data):
             if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value):
                 out[key] = value.lower()
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
-            low, high = LIMITS[key]
+            low, high = LIMITS.get(key, _ANY_NUMBER)
             if key == "map_size_short" and value == 0:
                 out[key] = 0
                 continue
             value = min(max(value, low), high)  # first, as huge integers are no floats
             if not math.isnan(value):
-                out[key] = type(default)(value)
+                out[key] = float(value) if default is None else type(default)(value)
     return out
 
 
