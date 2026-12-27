@@ -633,7 +633,9 @@ class MapWindow(QDialog):
                 u, v, values, levels=levels, colors=level_colors(quantity, options), extend="both"
             )  # fmt: skip
         if options["map_fill"] and options["map_colorbar"]:
-            shown = levels[:: max(1, round(len(levels) / 6))]
+            step = max(1, round(len(levels) / 6))
+            zero = np.flatnonzero(levels == 0)  # always gets a number
+            shown = levels[zero[0] % step if len(zero) else 0 :: step]
             bar = self.figure.colorbar(filled, ax=ax, ticks=shown, shrink=0.8)
             bar.ax.set_yticklabels([f"{x:g}" for x in shown])
             bar.set_label(f"{text} / a.u.")

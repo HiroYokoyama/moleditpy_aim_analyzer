@@ -1506,7 +1506,11 @@ def test_range_of_the_values(context, qapp):
     assert np.allclose(levels[-5:], [0, 0.1, 0.2, 0.3, 0.4])
     view.quantity.setCurrentIndex(view.quantity.findData("laplacian"))
     assert low.text() == "3"
-    view.reset_button.click()
+    for steps in range(2, 13, 2):
+        view.reset_button.click()
+        view.spins["map_steps"].setValue(steps)
+        bar = view.figure.axes[1].get_yticklabels()
+        assert "0" in [text.get_text() for text in bar]
     assert low.text() == "" and window.settings["map_low_laplacian"] is None
 
 

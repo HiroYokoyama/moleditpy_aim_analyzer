@@ -253,6 +253,11 @@ shorter side.
 is interpolated. The 3D view shows the same grid with the colors of the figure.
 
 The levels are 2, 4, 8 × 10ⁿ with n from −3 to 1; also 0.001 for ρ, and both signs and zero for ∇²ρ.
+With a chosen range they are those inside it. If its largest value is below 1 for ρ or 2 for ∇²ρ, they
+start at a thousandth of that value. Equal steps divide the range evenly, from 0 to 0.4 for ρ and −1 to
+1 for ∇²ρ if none is given. The colors of ∇²ρ are assigned by the distance from zero, so that zero keeps
+the middle color in a range that is not symmetric. A range that is empty is not used, and the window
+says so.
 Critical points and paths are the calculated ones, projected onto the plane.
 
 ## 8. Limits
