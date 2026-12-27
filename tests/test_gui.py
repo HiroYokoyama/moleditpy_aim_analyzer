@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -1649,10 +1650,30 @@ def test_presets_of_earlier_versions():
     assert not set(settings.PRESET_KEYS) & set(settings.MAP_PRESET_KEYS)
 
 
-def test_picture_of_the_map_in_3d(context, qapp):
-    """It shows each value in its color at its place, with smooth borders."""
+def check_rendered(mesh, pixels, done):
+    """VTK shows the picture as it is; the Windows machines of the CI have no OpenGL."""
     import pyvista as pv
 
+    height, width = pixels.shape[:2]
+    plotter = pv.Plotter(off_screen=True, window_size=(width // 5, height // 5))
+    plotter.add_mesh(mesh, texture=pv.Texture(pixels), lighting=False)
+    middle, plane = np.array(mesh.points).mean(axis=0), done.plane
+    plotter.camera_position = [middle + 9 * plane.normal, middle, plane.axis2]
+    plotter.enable_parallel_projection()
+    side = np.ptp(done.a2) * 0.529177210903
+    plotter.camera.parallel_scale = side / 2
+    seen = plotter.screenshot(return_img=True)[:, :, :3].astype(int)
+    plotter.close()
+    small = pixels[2::5, 2::5].astype(int)[: seen.shape[0], : seen.shape[1]]
+    seen = seen[: small.shape[0], : small.shape[1]]
+    match = np.abs(seen - small).mean()
+    assert match < 8
+    assert match < 0.5 * np.abs(seen[::-1] - small).mean()
+    assert match < 0.5 * np.abs(seen[:, ::-1] - small).mean()
+
+
+def test_picture_of_the_map_in_3d(context, qapp):
+    """It shows each value in its color at its place, with smooth borders."""
     from qtaim_analyzer.map_window import level_colors, map_levels
 
     window, view = open_map(context, qapp)
@@ -1669,22 +1690,15 @@ def test_picture_of_the_map_in_3d(context, qapp):
     near = np.abs(pixels[np.ix_(rows, columns)] - colors).max(axis=2) < 25
     assert near.mean() > 0.95  # but for points right at a border
 
-    # The picture lies on the plane the right way round.
-    plotter = pv.Plotter(off_screen=True, window_size=(width // 5, height // 5))
-    plotter.add_mesh(mesh, texture=pv.Texture(pixels), lighting=False)
-    middle, plane = np.array(mesh.points).mean(axis=0), done.plane
-    plotter.camera_position = [middle + 9 * plane.normal, middle, plane.axis2]
-    plotter.enable_parallel_projection()
-    side = np.ptp(done.a2) * 0.529177210903
-    plotter.camera.parallel_scale = side / 2
-    seen = plotter.screenshot(return_img=True)[:, :, :3].astype(int)
-    plotter.close()
-    small = pixels[2::5, 2::5].astype(int)[: seen.shape[0], : seen.shape[1]]
-    seen = seen[: small.shape[0], : small.shape[1]]
-    match = np.abs(seen - small).mean()
-    assert match < 8
-    assert match < 0.5 * np.abs(seen[::-1] - small).mean()
-    assert match < 0.5 * np.abs(seen[:, ::-1] - small).mean()
+    # The picture lies on the plane the right way round: (0, 0) is its lower left corner.
+    corner = done.points[0, 0] * 0.529177210903
+    axes = np.transpose([done.plane.axis1, done.plane.axis2])
+    across, up = ((np.array(mesh.points) - corner) @ axes).T
+    where = np.array(mesh.point_data.active_texture_coordinates)
+    assert np.allclose(where[:, 0], across / across.max(), atol=1e-6)
+    assert np.allclose(where[:, 1], up / up.max(), atol=1e-6)
+    if not (sys.platform == "win32" and os.environ.get("CI")):
+        check_rendered(mesh, pixels, done)
 
     view.checks["map_lines"].setChecked(True)
     assert (view.mesh()[1] != pixels).any()
