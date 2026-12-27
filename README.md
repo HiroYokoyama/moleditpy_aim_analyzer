@@ -114,7 +114,7 @@ and bond paths.
 - Atoms, critical points and bond paths are marked if they lie within the given distance of the
   plane; the others are left out.
 - **Atoms** draws a black dot at each nucleus, **Atom labels** the name beside it.
-- **Show in 3D view** draws the map on its plane in the main window.
+- **Show in 3D view** draws the map on its plane in the main window, with its contour lines if they are on.
 - **Export CSV...** writes the values with their positions, **Save Image...** a PNG, SVG or PDF.
 
 ![Map Settings with the color map jet, and the map in its window and in the 3D view](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/map_settings.png)

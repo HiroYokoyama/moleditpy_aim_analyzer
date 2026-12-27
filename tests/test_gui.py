@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -26,9 +27,11 @@ class FakePlotter:
     def __init__(self):
         self.actors = {}
 
-    def add_mesh(self, mesh, name, **_kwargs):
+    def add_mesh(self, mesh, name, texture=None, **_kwargs):
         assert mesh.n_points > 0
         self.actors[name] = mesh
+        if texture is not None:
+            self.picture = texture.to_array()
         return MagicMock()
 
     def add_point_labels(self, points, texts, name, **_kwargs):
@@ -468,8 +471,8 @@ def test_map_before_and_after_the_search(context, qapp, tmp_path, monkeypatch):
     actors = context.plotter.actors
     view.in_3d.setChecked(True)
     mesh = actors["aim_map"]
-    assert mesh.n_points == view.section.rho.size
-    assert np.allclose(mesh.points, view.section.points.reshape(-1, 3) * 0.529177210903)
+    corners = view.section.points[[0, 0, -1, -1], [0, -1, -1, 0]] * 0.529177210903
+    assert np.allclose(mesh.points, corners)
     context.draw_molecule_3d(None)  # the host redraws
     window.follow_host()
     assert "aim_map" in actors
@@ -986,10 +989,10 @@ def test_map_colors(context, qapp):
     view.spins["map_size"].setValue(40)
     map_and_wait(window, qapp)
     view.in_3d.setChecked(True)
-    before = context.plotter.actors["aim_map"]["rgb"].copy()
+    before = context.plotter.picture
     view.open_settings()
     view.settings_dialog.set_value("color_map_positive", "#00ff00")
-    assert (context.plotter.actors["aim_map"]["rgb"] != before).any()
+    assert (context.plotter.picture != before).any()
     view.settings_dialog.set_value("color_map_lines", "#123456")
     edges = [c.get_edgecolor() for c in view.figure.axes[0].collections]
     assert any(
@@ -1480,12 +1483,12 @@ def test_range_of_the_values(context, qapp):
     view.in_3d.setChecked(True)
     low, high = view.fields["low"], view.fields["high"]
     assert (low.placeholderText(), high.placeholderText()) == ("-80", "80")
-    before = context.plotter.actors["aim_map"]["rgb"].copy()
+    before = context.plotter.picture
     section_before = view.section
     type_in(low, "−0,5")  # a true minus sign and a comma
     type_in(high, "0.5")
     assert window.settings["map_low_laplacian"] == -0.5
-    assert (context.plotter.actors["aim_map"]["rgb"] != before).any()
+    assert (context.plotter.picture != before).any()
     assert view.section is section_before  # Enter started no calculation
     assert window._worker is None
     filled = view.figure.axes[0].collections[0]
@@ -1645,3 +1648,61 @@ def test_presets_of_earlier_versions():
     assert settings.save_settings(settings.load_settings(), settings.load_presets(), {})
     assert settings.load_map_presets() == {}  # deleted ones do not come back
     assert not set(settings.PRESET_KEYS) & set(settings.MAP_PRESET_KEYS)
+
+
+def check_rendered(mesh, pixels, done):
+    """VTK shows the picture as it is; the Windows machines of the CI have no OpenGL."""
+    import pyvista as pv
+
+    height, width = pixels.shape[:2]
+    plotter = pv.Plotter(off_screen=True, window_size=(width // 5, height // 5))
+    plotter.add_mesh(mesh, texture=pv.Texture(pixels), lighting=False)
+    middle, plane = np.array(mesh.points).mean(axis=0), done.plane
+    plotter.camera_position = [middle + 9 * plane.normal, middle, plane.axis2]
+    plotter.enable_parallel_projection()
+    side = np.ptp(done.a2) * 0.529177210903
+    plotter.camera.parallel_scale = side / 2
+    seen = plotter.screenshot(return_img=True)[:, :, :3].astype(int)
+    plotter.close()
+    small = pixels[2::5, 2::5].astype(int)[: seen.shape[0], : seen.shape[1]]
+    seen = seen[: small.shape[0], : small.shape[1]]
+    match = np.abs(seen - small).mean()
+    assert match < 8
+    assert match < 0.5 * np.abs(seen[::-1] - small).mean()
+    assert match < 0.5 * np.abs(seen[:, ::-1] - small).mean()
+
+
+def test_picture_of_the_map_in_3d(context, qapp):
+    """It shows each value in its color at its place, with smooth borders."""
+    from qtaim_analyzer.map_window import level_colors, map_levels
+
+    window, view = open_map(context, qapp)
+    view.in_3d.setChecked(True)
+    mesh, pixels = view.mesh()
+    assert view.mesh()[1] is pixels  # not painted again for each redraw
+    done, options = view.section, window.settings
+    assert max(pixels.shape) == 2000
+    index = np.searchsorted(map_levels("laplacian", options), done.laplacian)
+    colors = 255 * level_colors("laplacian", options)[index]
+    height, width = pixels.shape[:2]
+    rows = np.rint((1 - np.linspace(0, 1, len(done.a2))) * (height - 1)).astype(int)
+    columns = np.rint(np.linspace(0, 1, len(done.a1)) * (width - 1)).astype(int)
+    near = np.abs(pixels[np.ix_(rows, columns)] - colors).max(axis=2) < 25
+    assert near.mean() > 0.95  # but for points right at a border
+
+    # The picture lies on the plane the right way round: (0, 0) is its lower left corner.
+    corner = done.points[0, 0] * 0.529177210903
+    axes = np.transpose([done.plane.axis1, done.plane.axis2])
+    across, up = ((np.array(mesh.points) - corner) @ axes).T
+    where = np.array(mesh.point_data.active_texture_coordinates)
+    assert np.allclose(where[:, 0], across / across.max(), atol=1e-6)
+    assert np.allclose(where[:, 1], up / up.max(), atol=1e-6)
+    if not (sys.platform == "win32" and os.environ.get("CI")):
+        check_rendered(mesh, pixels, done)
+
+    view.checks["map_lines"].setChecked(True)
+    assert (view.mesh()[1] != pixels).any()
+    view.spins["map_opacity"].setValue(0.5)
+    kept = view.mesh()[1]
+    view.spins["map_opacity"].setValue(0.6)
+    assert view.mesh()[1] is kept

@@ -843,10 +843,16 @@ class AimDialog(QDialog):
             self.map_window = None
 
     def draw_map(self):
-        mesh = self.map_window.mesh() if self.map_window is not None else None
-        if mesh is not None:
+        import pyvista as pv
+
+        shown = self.map_window.mesh() if self.map_window is not None else None
+        if shown is not None:
+            mesh, pixels = shown
+            texture = pv.Texture(pixels)
+            texture.SetInterpolate(True)
+            texture.SetMipmap(True)  # smooth when seen from far or at an angle
             self.context.plotter.add_mesh(
-                mesh, name="aim_map", scalars="rgb", rgb=True, lighting=False,
+                mesh, name="aim_map", texture=texture, lighting=False,
                 opacity=self.settings["map_opacity"], pickable=False,
                 reset_camera=False, render=False,
             )  # fmt: skip
