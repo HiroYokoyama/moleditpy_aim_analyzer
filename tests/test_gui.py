@@ -1714,9 +1714,12 @@ def test_picture_of_the_map_in_3d(context, qapp):
 
 
 def test_map_one_sided_equal_colors_and_negative_rho(context, qapp):
+    from matplotlib import colormaps
+
     from qtaim_analyzer import settings
     from qtaim_analyzer.map_window import _distance_from_zero, level_colors, map_levels
 
+    zero_color = colormaps["seismic"](0.5)[:3]
     for low, high, end in ((0.5, 1.0, 0), (-1.0, -0.5, -1)):
         opts = {
             **settings.DEFAULTS,
@@ -1727,7 +1730,7 @@ def test_map_one_sided_equal_colors_and_negative_rho(context, qapp):
         }
         levels = map_levels("laplacian", opts)
         assert _distance_from_zero(levels, "equal")[end] == 0.0
-        assert np.allclose(level_colors("laplacian", opts)[end], [1.0, 1.0, 1.0])
+        assert np.allclose(level_colors("laplacian", opts)[end], zero_color)
 
     for scale in ("powers", "equal"):
         bad = {
@@ -1777,11 +1780,13 @@ def test_map_single_bound_thin_3d_and_close_while_drawing(context, qapp):
     assert view.mesh()[1].shape[0] >= 2 and "aim_BCP" in context.plotter.actors
 
     # Closing MapWindow while Draw Map runs cancels the map worker and unblocks AimDialog.
+    view.reset_ranges()
     view.spins["map_size"].setValue(500)
+    view.spins["map_size_short"].set_number(0)
     view.draw_button.click()
     worker = window._worker
     view.close()
-    assert worker.isInterruptionRequested() and window._progress is None
+    assert window._cancelled and window._progress is None
     assert worker.wait(5000)
     qapp.processEvents()
     assert window._worker is None and window.open_button.isEnabled()
