@@ -278,7 +278,6 @@ def test_another_molecule_during_the_search(context, qapp):
 def test_progress_and_cancel(context, qapp):
     window = open_and_wait(context, qapp, "water_dimer.wfn")
     status, modified = window.status.text(), context.modified
-    assert not window.points_check.isEnabled()  # calculated already
     assert window.calculate_button.text() == "Recalculate"
     window.atoms_check.setChecked(True)
     window.calculate_button.click()
@@ -304,7 +303,6 @@ def test_progress_and_cancel(context, qapp):
     assert window._progress is None and context.modified == modified + 1
     assert all(text and 0 <= percent <= 100 for text, percent in stages)
     assert any("surfaces" in text for text, _ in stages)
-    assert not window.atoms_check.isEnabled()
     assert window.calculate_button.text() == "Recalculate"
     open_file(
         context, os.path.join(FOLDER, "h2o_631gd.wfn")
@@ -377,7 +375,7 @@ def test_project_keeps_the_results(context, qapp, tmp_path):
     assert len(again["results"]["points"]) == len(state["results"]["points"])
 
     # The atoms do need it.
-    assert not window.points_check.isEnabled() and window.atoms_check.isEnabled()
+    assert window.points_check.isChecked() and not window.atoms_check.isChecked()
     window.atoms_check.setChecked(True)
     from qtaim_analyzer import gui
 
@@ -592,7 +590,7 @@ def test_integration_of_the_atoms(context, qapp, tmp_path, monkeypatch):
     window = reload(context, qapp, state, molecule)
     assert window.basins is not None and window.atom_table.rowCount() == 3
     for check in (window.points_check, window.atoms_check):  # known from the project
-        assert check.isChecked() and not check.isEnabled()
+        assert check.isChecked() and check.isEnabled()
     assert window.calculate_button.text() == "Recalculate"
 
 
@@ -1183,6 +1181,16 @@ def test_recalculate(context, qapp):
     assert window.atom_table.rowCount() == 3 and context.modified == modified + 1
     assert window.status.text().endswith(f"Calculated with QTAIM Analyzer v{now}.")
 
-    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
-    run()  # without atoms, none are added
-    assert window.topology is not None and window.basins is None
+    # Only what is checked is repeated; the rest stays.
+    topology, basins = window.topology, window.basins
+    window.atoms_check.setChecked(False)
+    assert button.text() == "Recalculate"
+    run()
+    assert window.topology is not topology and window.basins is basins
+    assert window.atom_table.rowCount() == 3
+    topology = window.topology
+    window.points_check.setChecked(False)
+    assert not button.isEnabled()
+    window.atoms_check.setChecked(True)
+    run()
+    assert window.topology is topology and window.basins is not basins
