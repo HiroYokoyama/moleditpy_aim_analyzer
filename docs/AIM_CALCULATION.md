@@ -233,6 +233,8 @@ eight that brings the plane closest to the point; for ring and cage points all t
 this way.
 
 The map covers the chosen atoms and all others within 1 bohr of the plane, plus the margin.
+`section.axes` spaces the grid points equally in both directions, or by the number given for the
+shorter side.
 `section.compute` evaluates ρ and ∇²ρ at every grid point with the formulas of section 3; nothing
 is interpolated. The 3D view shows the same grid with the colors of the figure.
 

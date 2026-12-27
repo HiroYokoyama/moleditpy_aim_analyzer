@@ -9,6 +9,7 @@ import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.colors import to_rgb
 from matplotlib.figure import Figure
+from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -35,6 +36,53 @@ _LAYERS = {
     "map_cps": "Critical points",
     "map_paths": "Bond paths",
 }
+
+
+class _AutoSpin(QSpinBox):
+    """A number that may be left empty; the value used then is shown in gray."""
+
+    def __init__(self, low, high):
+        super().__init__()
+        self.setRange(low - 1, high)  # the lowest value stands for empty
+        self.automatic = low
+
+    def number(self):
+        return 0 if self.value() == self.minimum() else self.value()
+
+    def set_number(self, number):
+        self.setValue(number or self.minimum())
+
+    def set_automatic(self, number):
+        self.automatic = number
+        self.lineEdit().setPlaceholderText(str(number))
+
+    def textFromValue(self, value):
+        return "" if value == self.minimum() else str(value)
+
+    def valueFromText(self, text):
+        return int(text) if text.strip() else self.minimum()
+
+    def validate(self, text, position):
+        if not text.strip():
+            return QValidator.State.Acceptable, text, position
+        if not (text.isascii() and text.isdigit()) or int(text) > self.maximum():
+            return QValidator.State.Invalid, text, position
+        done = int(text) > self.minimum()
+        state = QValidator.State.Acceptable if done else QValidator.State.Intermediate
+        return state, text, position
+
+    def fixup(self, _text):
+        return str(self.minimum() + 1)
+
+    def stepEnabled(self):
+        both = QSpinBox.StepEnabledFlag.StepUpEnabled
+        both |= QSpinBox.StepEnabledFlag.StepDownEnabled
+        return both if not self.number() else super().stepEnabled()
+
+    def stepBy(self, steps):
+        start = self.number() or self.automatic
+        lowest = self.minimum() + 1
+        self.setValue(max(lowest, start + steps * self.singleStep()))
 
 
 def level_colors(quantity, options):
@@ -113,6 +161,18 @@ class MapWindow(QDialog):
         self._spin(row, "map_margin", "Margin (Å):", 0.5, 1)
         self._spin(row, "map_size", "Grid points:", 10, 0)
         self.spins["map_size"].setToolTip("Along the longer side")
+        short = _AutoSpin(*settings.LIMITS["map_size_short"])
+        short.setSingleStep(10)
+        short.set_number(owner.settings["map_size_short"])
+        short.setToolTip(
+            "Along the shorter side. Leave it empty for the same distance between the "
+            "points as along the longer side; the number is then shown in gray."
+        )
+        short.valueChanged.connect(
+            lambda _: self.change("map_size_short", short.number())
+        )
+        self.spins["map_size_short"] = short
+        self._labelled(row, "×", short)
         row.addStretch(1)
         self.draw_button = QPushButton("Draw Map")
         self.draw_button.clicked.connect(self.calculate)
@@ -170,7 +230,11 @@ class MapWindow(QDialog):
         self.csv_button.setEnabled(False)
         self.image_button.setEnabled(False)
 
+        for combo in self.atoms:
+            combo.currentIndexChanged.connect(self._show_automatic)
+        self.offset.valueChanged.connect(self._show_automatic)
         self.set_atoms(section.default_atoms(owner.wfn.coords, self._charges()))
+        self._show_automatic()
         if owner.selected_point() is not None:
             self.use_selected_point()
 
@@ -216,26 +280,39 @@ class MapWindow(QDialog):
         self.set_atoms(section.atoms_for_point(self.owner.wfn.coords, point))
         self.offset.setValue(0)
 
+    def _plane(self, coords):
+        """The chosen atoms, their plane and the margin in bohr."""
+        atoms = [combo.currentIndex() for combo in self.atoms]
+        offset = self.offset.value() / BOHR_TO_ANGSTROM
+        plane = section.plane_through(*coords[atoms], offset=offset)
+        return atoms, plane, self.owner.settings["map_margin"] / BOHR_TO_ANGSTROM
+
+    def _show_automatic(self, *_):
+        """Show how many points the shorter side gets if its field is empty."""
+        coords = self.owner.wfn.coords
+        atoms, plane, margin = self._plane(coords)
+        sides = section.axes(
+            coords, plane, atoms, margin, self.owner.settings["map_size"]
+        )
+        self.spins["map_size_short"].set_automatic(min(map(len, sides)))
+
     def calculate(self):
         wfn = self.owner.wavefunction()
         if wfn is None:
             return
-        atoms = [combo.currentIndex() for combo in self.atoms]
+        atoms, plane, margin = self._plane(wfn.coords)
         offset = self.offset.value()
-        plane = section.plane_through(
-            *wfn.coords[atoms], offset=offset / BOHR_TO_ANGSTROM
-        )
         names = ", ".join(
             dict.fromkeys(report.atom_label(self.owner.wfn, k) for k in atoms)
         )
         title = f"plane through {names}"
         if abs(offset) > 1e-9:
             title += f", moved by {offset:+.2f} Å"
-        margin = self.owner.settings["map_margin"] / BOHR_TO_ANGSTROM
         size = self.owner.settings["map_size"]
+        short = self.owner.settings["map_size_short"]
 
         def work(progress):
-            return section.compute(wfn, plane, atoms, margin, size, progress)
+            return section.compute(wfn, plane, atoms, margin, size, progress, short)
 
         self.owner.start(wfn, work, lambda done: self.take(done, title), self)
 
@@ -259,7 +336,8 @@ class MapWindow(QDialog):
     def change(self, key, value):
         """Keep a changed setting; the size of the map waits for the next one."""
         self.owner.store_settings({key: value})
-        if key in ("map_margin", "map_size"):
+        if key in ("map_margin", "map_size", "map_size_short"):
+            self._show_automatic()
             return
         self.draw()
         if self.in_3d.isChecked() and key in ("map_quantity", "map_opacity"):

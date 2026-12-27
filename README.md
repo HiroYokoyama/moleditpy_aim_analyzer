@@ -96,6 +96,8 @@ its normal with **Offset**. **Draw Map** calculates ρ and ∇²ρ together, so 
 needs no new calculation. This works before **Calculate** too, but then without critical points
 and bond paths.
 
+- **Grid points** sets how fine the map is, along the longer × the shorter side. An empty second
+  field takes the same distance between the points in both directions and shows the number in gray.
 - The contours are at 2, 4 and 8 times powers of ten (atomic units). For ∇²ρ, red with solid
   lines is positive and blue with dashed lines is negative, where the density is concentrated.
   Colors, line widths and sizes can be changed in **Drawing Settings...**.
