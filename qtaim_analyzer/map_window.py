@@ -39,6 +39,24 @@ _LAYERS = {
 }
 
 
+def with_ending(window, path, ending):
+    """*path* with *ending* if it has none, as not every file dialog adds it.
+
+    Empty if that file exists and the user keeps it.
+    """
+    if os.path.splitext(path)[1]:
+        return path
+    path += ending
+    if not os.path.exists(path):
+        return path
+    answer = QMessageBox.question(
+        window,
+        "QTAIM Analyzer",
+        f"{os.path.basename(path)} exists already. Replace it?",
+    )
+    return path if answer == QMessageBox.StandardButton.Yes else ""
+
+
 class _AutoSpin(QSpinBox):
     """A number that may be left empty; the value used then is shown in gray."""
 
@@ -139,7 +157,7 @@ class MapWindow(QDialog):
         self.resize(820, 760)
         layout = QVBoxLayout(self)
 
-        self.figure = Figure(layout="constrained")
+        self.figure = Figure(layout="compressed")
         self.canvas = FigureCanvasQTAgg(self.figure)
         layout.addWidget(NavigationToolbar2QT(self.canvas, self))
         layout.addWidget(self.canvas, 1)
@@ -453,10 +471,9 @@ class MapWindow(QDialog):
         path, _ = QFileDialog.getSaveFileName(self, caption, start, kinds)
         if not path:
             return
-        if not os.path.splitext(path)[1]:  # not every file dialog adds the ending
-            path += ending
-            if os.path.exists(path) and not self._may_replace(path):
-                return
+        path = with_ending(self, path, ending)
+        if not path:
+            return
         try:
             write(path)
         except (OSError, ValueError) as exc:
@@ -466,14 +483,6 @@ class MapWindow(QDialog):
             )
             return
         self.owner.context.show_status_message(f"Wrote {path}")
-
-    def _may_replace(self, path):
-        answer = QMessageBox.question(
-            self,
-            "QTAIM Analyzer",
-            f"{os.path.basename(path)} exists already. Replace it?",
-        )
-        return answer == QMessageBox.StandardButton.Yes
 
     def export_csv(self):
         def write(path):

@@ -34,6 +34,7 @@ class FakePlotter:
     def add_point_labels(self, points, texts, name, **_kwargs):
         assert len(points) == len(texts) > 0
         self.actors[name + "-labels"] = texts
+        return MagicMock()
 
     def remove_actor(self, name, render=True):
         self.actors.pop(name, None)
@@ -1366,3 +1367,84 @@ def test_map_of_atoms_on_a_line_says_where_it_is(context, qapp):
         drawn.offset.setValue(offset)
         map_and_wait(window, qapp)
         assert text in drawn.status.text()
+
+
+def test_undone_before_the_next_look_at_the_view(context, qapp):
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
+    window = context.windows[plugin.WINDOW_ID]
+    before = Chem.Mol(context.current_molecule)
+    window.calculate_button.click()
+    move_atom(context, 0.5)
+    window.follow_host()
+    assert window._worker.wait(60000)
+    context.current_molecule = before
+    context.draw_molecule_3d(before)
+    qapp.processEvents()  # the result comes before the timer
+    assert "Calculated with" in window.status.text() and window._moved is None
+
+
+def test_enter_presses_no_button(context, qapp):
+    from PySide6.QtWidgets import QPushButton
+
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    window.open_settings()
+    for dialog in (window, window.settings_dialog):
+        buttons = dialog.findChildren(QPushButton)
+        buttons = [b for b in buttons if b.window() is dialog]
+        assert buttons
+        assert not any(b.isDefault() or b.autoDefault() for b in buttons)
+
+
+def test_all_labels_are_drawn(context, qapp):
+    """VTK would leave out those that overlap."""
+    import pyvista
+
+    window = open_and_wait(context, qapp, "cubane.wfn")
+    plotter = pyvista.Plotter(off_screen=True, window_size=(300, 300))
+    context.plotter = plotter
+    window._add_labels("aim_names", window.wfn.coords, ["C1"] * 16)
+    assert plotter.actors["aim_names-labels"].GetMapper().GetPlaceAllLabels()
+    context.plotter = FakePlotter()
+    plotter.close()
+
+
+def test_long_file_names(context, qapp, tmp_path):
+    from qtaim_analyzer.gui import shortened
+
+    assert shortened("water.wfn") == "water.wfn"
+    name = "a" * 100 + ".wfn"
+    assert len(shortened(name)) == 50 and shortened(name).endswith("a.wfn")
+    copied = tmp_path / name
+    shutil.copy(os.path.join(FOLDER, "h2o_631gd.wfn"), copied)
+    open_file(context, copied)
+    window = context.windows[plugin.WINDOW_ID]
+    assert name not in window.file_label.text()
+    assert name in window.file_label.toolTip()
+
+
+def test_windows_with_an_open_message_are_not_deleted(context, qapp, monkeypatch):
+    from qtaim_analyzer import gui
+
+    window = MagicMock()
+    monkeypatch.setattr(
+        gui.QApplication, "activeModalWidget", staticmethod(lambda: object())
+    )
+    gui.discard(window)
+    window.deleteLater.assert_not_called()
+    monkeypatch.setattr(
+        gui.QApplication, "activeModalWidget", staticmethod(lambda: None)
+    )
+    gui.discard(window)
+    window.deleteLater.assert_called_once()
+
+
+def test_csv_without_an_ending(context, qapp, tmp_path, monkeypatch):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    monkeypatch.setattr(
+        plugin.gui.QFileDialog,
+        "getSaveFileName",
+        lambda *_: (str(tmp_path / "points"), ""),
+    )
+    window.export_csv()
+    assert (tmp_path / "points.csv").read_text(encoding="utf-8").startswith("# Gen")
+    assert not (tmp_path / "points").exists()

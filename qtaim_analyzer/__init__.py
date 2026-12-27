@@ -15,7 +15,7 @@ PLUGIN_DESCRIPTION = (
 )
 PLUGIN_CATEGORY = "Analysis"
 PLUGIN_TAGS = ["Analysis", "DFT"]
-PLUGIN_DEPENDENCIES = ["matplotlib"]
+PLUGIN_DEPENDENCIES = ["matplotlib>=3.6.2"]  # older ones fail with PySide6
 PLUGIN_OPTIONAL_DEPENDENCIES = []
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
 PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9"
@@ -27,14 +27,14 @@ _LOG = logging.getLogger(__name__)
 
 def _open_window(context):
     """Show the window, reusing an open one."""
-    from .gui import AimDialog
+    from .gui import AimDialog, discard
 
     window = context.get_window(WINDOW_ID)
     if window is None or not window.isVisible():
         old, window = window, AimDialog(context, context.get_main_window())
         context.register_window(WINDOW_ID, window)
         if old is not None:
-            old.deleteLater()  # it would keep its results
+            discard(old)  # it would keep its results
     window.show()
     window.raise_()
     window.activateWindow()

@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, qGray
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -35,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from . import PLUGIN_NAME, PLUGIN_VERSION, project, report, settings
 from .basins import integrate
+from .map_window import MapWindow, with_ending
 from .topology import analyze
 from .wavefunction import BOHR_TO_ANGSTROM, WfnError, read_wfn
 
@@ -103,6 +105,26 @@ class AnalysisWorker(QThread):
 
     def _report(self, stage, fraction):
         self.progress.emit(stage, int(100 * fraction))
+
+
+def discard(window):
+    """Delete a closed window, unless a message box may still be running in it."""
+    if QApplication.activeModalWidget() is None:
+        window.deleteLater()
+
+
+def no_default_button(window):
+    """Enter in a field must not press the first button of the window."""
+    for button in window.findChildren(QPushButton):
+        button.setAutoDefault(False)
+        button.setDefault(False)
+
+
+def shortened(name, length=50):
+    """A long file name without its middle; it would widen the window."""
+    if len(name) <= length:
+        return name
+    return f"{name[: length // 2]}…{name[-(length // 2 - 1) :]}"
 
 
 def build_molecule(wfn):
@@ -241,6 +263,7 @@ class DrawingSettingsDialog(QDialog):
         reset.clicked.connect(self.reset)
         buttons.rejected.connect(self.close)
         layout.addWidget(buttons)
+        no_default_button(self)
         self.refresh()
 
     # -- building ---------------------------------------------------------
@@ -521,6 +544,7 @@ class AimDialog(QDialog):
         bottom.addWidget(self.export_button)
         bottom.addWidget(close_button)
         layout.addLayout(bottom)
+        no_default_button(self)
 
         # The host clears the 3D view on every redraw and does not tell plugins.
         self.timer = QTimer(self)
@@ -655,8 +679,9 @@ class AimDialog(QDialog):
             self._unread = unread  # saving the project again must not lose them
             self.status.setText(
                 "The results saved in this project cannot be read: they are damaged or "
-                "from a newer version of the plugin. They stay in the project until new "
-                "ones are calculated.\n" + self.status.text()
+                "from a newer version of the plugin. While this window is open, "
+                "saving the project keeps them until new ones are calculated.\n"
+                + self.status.text()
             )
 
     def read(self, path):
@@ -731,9 +756,10 @@ class AimDialog(QDialog):
         cores = wfn.all_electrons - wfn.electrons
         extra = f" and {cores:.0f} core electrons" if cores > 0.5 else " electrons"
         self.file_label.setText(
-            f"{name}: {len(wfn.symbols)} atoms, "
+            f"{shortened(name)}: {len(wfn.symbols)} atoms, "
             f"{wfn.electrons:g}{extra}. All values are in atomic units."
         )
+        self.file_label.setToolTip(path)
         try:
             self.show_molecule(expected)
         except (RuntimeError, ValueError, AttributeError) as exc:
@@ -1017,6 +1043,7 @@ class AimDialog(QDialog):
         title = "Export " + self.tabs.tabText(self.tabs.currentIndex())
         start = f"{os.path.splitext(self.path)[0]}_{name}.csv"
         path, _ = QFileDialog.getSaveFileName(self, title, start, "CSV files (*.csv)")
+        path = with_ending(self, path, ".csv") if path else ""
         if not path:
             return
         try:
@@ -1036,8 +1063,6 @@ class AimDialog(QDialog):
         if self.wfn is None:
             return
         if self.map_window is None:
-            from .map_window import MapWindow
-
             self.map_window = MapWindow(self)
         self.map_window.show()
         self.map_window.raise_()
@@ -1047,7 +1072,7 @@ class AimDialog(QDialog):
         if self.map_window is not None:
             self._close_progress()  # it may be a child of the map window
             self.map_window.close()
-            self.map_window.deleteLater()
+            discard(self.map_window)
             self.map_window = None
 
     def draw_map(self):
@@ -1117,6 +1142,9 @@ class AimDialog(QDialog):
         self.clear_overlay()
         if not self.is_shown():
             return
+        if self._moved is not None:  # the atoms are back in place
+            self.status.setText(self._moved)
+            self._moved = None
         options = self.settings
         self.refresh_molecule()
         if options["molecule"] == "aim":
@@ -1197,9 +1225,6 @@ class AimDialog(QDialog):
             if self.context.plotter is None or not self.host_has_redrawn():
                 return
             if self.is_shown():
-                if self._moved is not None:
-                    self.status.setText(self._moved)
-                    self._moved = None
                 self.draw()
                 return
             current = self.context.current_molecule
@@ -1257,12 +1282,14 @@ class AimDialog(QDialog):
 
     def _add_labels(self, name, positions, texts):
         options = self.settings
-        self.context.plotter.add_point_labels(
+        actor = self.context.plotter.add_point_labels(
             positions, texts, name=name, font_size=options["label_size"],
             bold=options["label_bold"], text_color=options["color_label"],
             shape=None, show_points=False, always_visible=True, pickable=False,
             reset_camera=False, render=False,
         )  # fmt: skip
+        # VTK leaves out labels that overlap, and a neighbour's would name the atom.
+        actor.GetMapper().SetPlaceAllLabels(True)
 
     def selected_point(self):
         """The critical point of the selected row, or None."""
