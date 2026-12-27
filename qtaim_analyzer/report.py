@@ -172,5 +172,6 @@ def summary(wfn, topology):
         return text + "Poincaré–Hopf: n − b + r − c = 1, consistent."
     return text + (
         f"Poincaré–Hopf: n − b + r − c = {topology.euler}, not 1: "
-        "critical points are missing."
+        "critical points are missing, or lie where ρ is below 10⁻⁶ (between distant "
+        "molecules, inside large rings)."
     )

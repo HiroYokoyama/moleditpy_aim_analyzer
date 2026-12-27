@@ -197,20 +197,50 @@ def test_wfx_coefficients_must_be_finite():
         parse_wfx(head + "</MO Number>" + tail.replace(first, "NaN", 1))
 
 
-@pytest.mark.parametrize("shift", [110, -110, 1000.5])
+@pytest.mark.parametrize("form", ["12.8f", "13.9f", "10.6f", "16.8E"])
+@pytest.mark.parametrize("shift", [110.5, -110.5, 1000.5])
 @pytest.mark.parametrize("axis", [0, 1, 2])
-def test_atoms_far_from_the_origin(axis, shift):
+def test_atoms_far_from_the_origin(axis, shift, form):
     """From 100 bohr on, the coordinates have no blanks between them."""
     text = text_of("h2o_631gd.wfn")
 
     def move(match):
         values = [float(x) for x in match.group(2).split()]
         values[axis] += shift
-        body = "".join(f"{x:12.8f}"[:12] for x in values)
+        body = "".join(f"{x:{form}}" for x in values)
         return match.group(1) + body + match.group(3)
 
     moved = re.sub(r"(?m)^(.*CENTRE +\d+\) )(.{36})(  CHARGE.*)$", move, text)
     expected = parse_wfn(text).coords + shift * np.eye(3)[axis]
     wfn = parse_wfn(moved)
-    np.testing.assert_allclose(wfn.coords, expected, atol=1e-6)
+    np.testing.assert_allclose(wfn.coords, expected, atol=1e-5)
     assert wfn.charges.tolist() == [8, 1, 1]
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("   0.0 1.42 -0.89036525  CHARGE =  1.0", [0, 1.42, -0.89036525, 1]),
+        ("  -110.50000000-110.50000000-110.50000000  charge=1.0", [-110.5] * 3 + [1]),
+        ("   0.00000000  1.40000000 -0.89000000  1.0", [0, 1.4, -0.89, 1]),
+        ("   0.00000000************ -0.89000000  CHARGE =  1.0", None),
+        ("   0.00000000 -0.89000000  CHARGE =  1.0", None),
+    ],
+)
+def test_forms_of_an_atom_line(line, expected):
+    from qtaim_analyzer.wavefunction import _atom_values
+
+    assert _atom_values(line) == expected
+
+
+def test_empty_orbitals_do_not_hide_the_spins():
+    wfn = load("ch2_triplet")
+    alpha, beta = wfn.spin_occupations()
+    for place in (0, 3, 5, 8):
+        more = load("ch2_triplet")
+        for name, value in (("occupations", 0.0), ("energies", 9.0)):
+            setattr(more, name, np.insert(getattr(more, name), place, value))
+        found = more.spin_occupations()
+        np.testing.assert_allclose(np.delete(found[0], place), alpha)
+        np.testing.assert_allclose(np.delete(found[1], place), beta)
+        assert found[0][place] == found[1][place] == 0

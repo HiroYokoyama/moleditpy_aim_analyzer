@@ -87,7 +87,7 @@ and benzene about 12 s; the time grows with the size of the molecule.
 
 *Water dimer: electrons, charges and localization indices of the atoms.*
 
-Charges are accurate to about 0.002. The line under the table compares the sum of the electrons
+Charges are accurate to about 0.003. The line under the table compares the sum of the electrons
 with the molecule.
 
 ### 2D maps

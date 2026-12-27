@@ -255,3 +255,14 @@ def test_ratio_of_the_energy_densities_is_positive():
     )
     point.potential = -point.potential
     assert report.row(wfn, point)[column] == before
+
+
+def test_orbitals_on_the_grid():
+    wfn = load("h2o_631gd.wfn")
+    grid = basins._Grid(wfn, 0.6)
+    i = grid.shape[0] // 2
+    y, z = np.meshgrid(grid.axes[1], grid.axes[2], indexing="ij")
+    points = np.stack([np.full(y.size, grid.axes[0][i]), y.ravel(), z.ravel()], axis=1)
+    orbitals = wfn._orbitals(points, 1)[:4]
+    for found, expected in zip(grid.plane(i), orbitals):
+        np.testing.assert_allclose(found.reshape(len(found), -1).T, expected, atol=1e-7)

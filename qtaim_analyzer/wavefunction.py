@@ -57,17 +57,18 @@ def _number(text):
 def _atom_values(text):
     """The coordinates and the charge behind the centre number of an atom line.
 
-    From 100 bohr on, a coordinate fills its F12.8 column and touches the last one.
+    From 100 bohr on, a coordinate fills its F12.8 column and touches the last one, so
+    the numbers are told apart by their decimals, as many as the last one has.
     """
     place, _, charge = text.upper().partition("CHARGE")
-    words = place.split()
-    if len(words) != 3:
-        place = place.rstrip()[-36:]
-        words = [place[k : k + 12].strip() for k in (0, 12, 24)]
-    charge = _REAL.findall(charge)
-    if len(charge) != 1 or not all(_REAL.fullmatch(word) for word in words):
-        return None
-    return [_number(word) for word in (*words, *charge)]
+    decimals = re.search(r"\.(\d+)\s*$", place)
+    found = []
+    if decimals:
+        found = re.findall(rf"[-+]?\d*\.\d{{{len(decimals.group(1))}}}", place)
+    if "".join(found) != "".join(place.split()):  # exponents, or uneven decimals
+        found = _REAL.findall(place)
+    values = [_number(word) for word in found + _REAL.findall(charge)]
+    return values if len(values) == 4 else None
 
 
 def _integers(lines, count, highest):
@@ -131,21 +132,22 @@ class Wavefunction:
         the alpha orbitals first, so the energy falls once where the beta ones begin.
         """
         occ = self.occupations
+        full = occ > 1e-6  # empty orbitals say nothing about the spins
         if self.spins is not None:
             alpha = np.array([{"a": 1.0, "b": 0.0}.get(s, 0.5) for s in self.spins])
             return occ * alpha, occ * (1 - alpha)
         if occ.max(initial=0) > 1 + 1e-6:
             single = np.abs(occ - 1) < 1e-6
-            if single.any() and not np.isin(np.round(occ, 6), (1.0, 2.0)).all():
+            if single.any() and not np.isin(np.round(occ[full], 6), (1.0, 2.0)).all():
                 return None
             alpha = np.where(single, 1.0, occ / 2)
             return alpha, occ - alpha
-        if self.energies is None or not np.allclose(occ, 1):
+        if self.energies is None or not np.allclose(occ[full], 1):
             return None
-        falls = np.flatnonzero(np.diff(self.energies) < -1e-6)
-        if len(falls) > 1 or (len(falls) == 0 and len(occ) > 1):
+        falls = np.flatnonzero(np.diff(self.energies[full]) < -1e-6)
+        if len(falls) > 1 or (len(falls) == 0 and full.sum() > 1):
             return None
-        alpha = np.arange(len(occ)) <= (falls[0] if len(falls) else 0)
+        alpha = np.cumsum(full) <= (falls[0] if len(falls) else 0) + 1
         return occ * alpha, occ * ~alpha
 
     def missing_cores(self):

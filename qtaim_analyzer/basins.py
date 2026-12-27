@@ -101,8 +101,8 @@ class _Grid:
         fy, dy, fz, dz = (f[used] for f in (fy, dy, fz, dz))
 
         def product(x, y, z):
-            left = (weights * x[used, i])[:, :, None] * y[None]
-            return np.matmul(left.transpose(0, 2, 1), z)
+            # One orbital at a time: together they would take gigabytes.
+            return np.stack([(y.T * (c * x[used, i])) @ z for c in weights])
 
         return [
             product(x, y, z)
@@ -236,7 +236,8 @@ def _capture_radii(wfn, centers, unit):
             if not falls[shell : shell + 4].any():
                 raise ValueError(
                     "The file lacks the core electrons of an atom, and without them the "
-                    "density has no maximum there. The atoms cannot be integrated."
+                    "density does not fall outward around its nucleus. The atoms cannot "
+                    "be integrated."
                 )
         first = int(falls.argmax())
         rises = np.flatnonzero(~falls[first:])

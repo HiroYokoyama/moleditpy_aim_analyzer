@@ -105,7 +105,8 @@ The numbers of an isolated molecule satisfy the Poincaré–Hopf relation
 n - b + r - c = 1
 ```
 
-The window shows whether they do. If not, critical points are missing. The relation is
+The window shows whether they do. If not, critical points are missing or lie where ρ is below
+10⁻⁶, as between molecules more than about 7 Å apart or in the middle of a large ring. The relation is
 necessary, not sufficient: a missing bond *and* ring point cancel.
 
 ### Bond paths
@@ -246,7 +247,7 @@ Critical points and paths are the calculated ones, projected onto the plane.
 
 - Functions up to g.
 - Core densities only from `.wfx` files that contain them.
-- Charges are accurate to about 0.002 with 600 rays. Very diffuse densities, such as anions, lose a
+- Charges are accurate to about 0.003 with 600 rays. Very diffuse densities, such as anions, lose a
   little more beyond 9 bohr; the sum of the electrons shows it.
 - The number of start points grows with the third power of the atoms that lie close
   together. A 60-atom stack of benzene molecules took about 12 s.
