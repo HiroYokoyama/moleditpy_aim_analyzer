@@ -1706,3 +1706,82 @@ def test_picture_of_the_map_in_3d(context, qapp):
     kept = view.mesh()[1]
     view.spins["map_opacity"].setValue(0.6)
     assert view.mesh()[1] is kept
+
+    # Unchecking Filled updates the 3D map to transparent contour lines.
+    view.checks["map_fill"].setChecked(False)
+    unfilled = view.mesh()[1]
+    assert unfilled.shape[2] == 4 and (unfilled[:, :, 3] == 0).any()
+
+
+def test_map_one_sided_equal_colors_and_negative_rho(context, qapp):
+    from qtaim_analyzer import settings
+    from qtaim_analyzer.map_window import _distance_from_zero, level_colors, map_levels
+
+    for low, high, end in ((0.5, 1.0, 0), (-1.0, -0.5, -1)):
+        opts = {
+            **settings.DEFAULTS,
+            "map_scale": "equal",
+            "map_low_laplacian": low,
+            "map_high_laplacian": high,
+            "map_colors_laplacian": "seismic",
+        }
+        levels = map_levels("laplacian", opts)
+        assert _distance_from_zero(levels, "equal")[end] == 0.0
+        assert np.allclose(level_colors("laplacian", opts)[end], [1.0, 1.0, 1.0])
+
+    for scale in ("powers", "equal"):
+        bad = {
+            **settings.DEFAULTS,
+            "map_scale": scale,
+            "map_low_rho": -2.0,
+            "map_high_rho": -1.0,
+        }
+        assert map_levels("rho", bad)[-1] > 0
+
+
+def test_map_single_bound_thin_3d_and_close_while_drawing(context, qapp):
+    # Typing a bound near the automatic limit does not raise ValueError.
+    open_file(context, os.path.join(FOLDER, "benzene.wfn"))
+    window = context.windows[plugin.WINDOW_ID]
+    window.open_map()
+    view = window.map_window
+    view.spins["map_size"].setValue(40)
+    type_in(view.fields["y_low"], "5.40")
+    assert not view._window_is_valid() and "empty" in view.status.text()
+    view.atoms[0].setCurrentIndex(1)
+    assert "empty" not in view.status.text()
+
+    # Switching quantities after Draw Map shows no false prompt; Automatic prompts redraw.
+    type_in(view.fields["x_low"], "-1.0")
+    type_in(view.fields["x_high"], "1.0")
+    map_and_wait(window, qapp)
+    assert view.status.text() == ""
+    view.quantity.setCurrentIndex(view.quantity.findData("rho"))
+    assert "Draw Map" not in view.status.text()
+    view.reset_ranges()
+    assert "Draw Map" in view.status.text()
+
+    # Very elongated custom 3D map has >= 2 px height and preserves 3D overlay actors.
+    calculate_and_wait(window, qapp)
+    view.spins["map_size"].setValue(150)
+    view.spins["map_size_short"].set_number(10)
+    for key, val in (
+        ("x_low", "0"),
+        ("x_high", "250"),
+        ("y_low", "0"),
+        ("y_high", "0.1"),
+    ):
+        type_in(view.fields[key], val)
+    view.in_3d.setChecked(True)
+    map_and_wait(window, qapp)
+    assert view.mesh()[1].shape[0] >= 2 and "aim_BCP" in context.plotter.actors
+
+    # Closing MapWindow while Draw Map runs cancels the map worker and unblocks AimDialog.
+    view.spins["map_size"].setValue(500)
+    view.draw_button.click()
+    worker = window._worker
+    view.close()
+    assert worker.isInterruptionRequested() and window._progress is None
+    assert worker.wait(5000)
+    qapp.processEvents()
+    assert window._worker is None and window.open_button.isEnabled()
