@@ -913,6 +913,7 @@ class AimDialog(QDialog):
                 "potential): values near these atoms are unreliable. A .wfx file "
                 "written by Gaussian includes them."
             )
+        text += "\n" + report.calculated_with(topology, basins)
         self.status.setText(text)
         self.export_button.setEnabled(True)
         self.draw()

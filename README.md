@@ -66,7 +66,8 @@ a map. **Save As...** keeps the values of that window as a preset. The settings 
 | Path / A | Length of the bond path |
 
 The line under the table says whether the numbers of critical points satisfy the Poincaré–Hopf
-relation. If they do not, some are missing.
+relation. If they do not, some are missing. It also names the version of the plugin that
+calculated the results, which for those of a project can be an older one.
 
 ### Atoms
 

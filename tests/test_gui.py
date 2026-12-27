@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -16,6 +17,7 @@ pv = pytest.importorskip("pyvista")
 from rdkit import Chem
 
 import qtaim_analyzer as plugin
+from qtaim_analyzer import report
 
 FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
 
@@ -1124,3 +1126,23 @@ def test_map_atoms_labels_and_lines(context, qapp):
     assert np.allclose(free_side(line, 0), [-1, 0])
     assert np.allclose(free_side(line, 1), [0.8, 0.8])  # between two neighbors
     assert np.allclose(free_side(line[:1], 0), [0.8, 0.8])
+
+
+def test_window_names_the_version_that_calculated(context, qapp):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+
+    def shown():
+        return window.status.text().splitlines()[-1]
+
+    assert shown() == f"Calculated with QTAIM Analyzer v{plugin.PLUGIN_VERSION}."
+    window.topology.version = "0.6.0"
+    window.show_result(window.topology)
+    assert shown() == "Calculated with QTAIM Analyzer v0.6.0."
+    window.topology.version = ""  # not noted before 0.6.0
+    window.show_result(window.topology)
+    assert shown().endswith("v0.5.0 or earlier.")
+
+    basins = SimpleNamespace(version="0.7.1")
+    window.topology.version = "0.6.0"
+    text = report.calculated_with(window.topology, basins)
+    assert "v0.6.0 (critical points) and v0.7.1 (atoms" in text
