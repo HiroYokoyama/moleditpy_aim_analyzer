@@ -54,6 +54,22 @@ def _number(text):
     return float(_NO_LETTER.sub("E", text.replace("D", "E").replace("d", "e")))
 
 
+def _atom_values(text):
+    """The coordinates and the charge behind the centre number of an atom line.
+
+    From 100 bohr on, a coordinate fills its F12.8 column and touches the last one.
+    """
+    place, _, charge = text.upper().partition("CHARGE")
+    words = place.split()
+    if len(words) != 3:
+        place = place.rstrip()[-36:]
+        words = [place[k : k + 12].strip() for k in (0, 12, 24)]
+    charge = _REAL.findall(charge)
+    if len(charge) != 1 or not all(_REAL.fullmatch(word) for word in words):
+        return None
+    return [_number(word) for word in (*words, *charge)]
+
+
 def _integers(lines, count, highest):
     """The integers of an ASSIGNMENTS block; large ones touch in the I3 columns."""
     bodies = [line[20:].rstrip("\r\n") for line in lines]
@@ -371,8 +387,8 @@ def parse_wfn(text):
         word = line.split(None, 1)[0].upper() if line.strip() else ""
         atom = _ATOM.match(line) if len(symbols) < n_nuclei else None
         if atom:
-            values = [_number(v) for v in _REAL.findall(atom.group(2))]
-            if len(values) != 4:
+            values = _atom_values(atom.group(2))
+            if values is None:
                 raise WfnError(f"The line of atom {len(symbols) + 1} cannot be read.")
             symbols.append(atom.group(1).capitalize())
             coords.append(values[:3])
@@ -476,6 +492,8 @@ def parse_wfx(text):
         coefficients = coefficients.reshape(n_orbitals, n_primitives)
     except ValueError as exc:
         raise WfnError("The orbital coefficients of the file cannot be read.") from exc
+    if not np.isfinite(coefficients).all():
+        raise WfnError("The file has orbital coefficients that are no numbers.")
     wfn = Wavefunction(
         symbols,
         sections.words("Nuclear Cartesian Coordinates", float, 3 * n_nuclei),

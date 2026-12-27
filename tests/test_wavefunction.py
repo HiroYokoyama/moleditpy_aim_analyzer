@@ -186,3 +186,31 @@ def test_wfx_values_must_be_finite():
     first = tail.split()[0]
     with pytest.raises(WfnError, match="no numbers"):
         parse_wfx(head + "<Primitive Exponents>" + tail.replace(first, "NaN", 1))
+
+
+def test_wfx_coefficients_must_be_finite():
+    from qtaim_analyzer.wavefunction import parse_wfx
+
+    head, tail = text_of("gaussian_ch3.wfx").split("</MO Number>", 1)
+    first = tail.split()[0]
+    with pytest.raises(WfnError, match="no numbers"):
+        parse_wfx(head + "</MO Number>" + tail.replace(first, "NaN", 1))
+
+
+@pytest.mark.parametrize("shift", [110, -110, 1000.5])
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_atoms_far_from_the_origin(axis, shift):
+    """From 100 bohr on, the coordinates have no blanks between them."""
+    text = text_of("h2o_631gd.wfn")
+
+    def move(match):
+        values = [float(x) for x in match.group(2).split()]
+        values[axis] += shift
+        body = "".join(f"{x:12.8f}"[:12] for x in values)
+        return match.group(1) + body + match.group(3)
+
+    moved = re.sub(r"(?m)^(.*CENTRE +\d+\) )(.{36})(  CHARGE.*)$", move, text)
+    expected = parse_wfn(text).coords + shift * np.eye(3)[axis]
+    wfn = parse_wfn(moved)
+    np.testing.assert_allclose(wfn.coords, expected, atol=1e-6)
+    assert wfn.charges.tolist() == [8, 1, 1]
