@@ -194,13 +194,25 @@ with LANL2DZ in a file of ORCA, the integration is refused.
 | ρ and derivatives from `.wfx` and `.wfn` | the two files that ORCA wrote for one job | 10⁻⁵ relative |
 | ∫ρ with core density, HI | 54 electrons | 10⁻³ in the formula, 5 × 10⁻³ over the basins |
 | electrons of the basins, water | 10, and LI + ½ Σ DI for each atom | 2 × 10⁻³ |
+| ∫∇²ρ over the basins of HCl, all electrons | 0 | 2 × 10⁻³ |
+| electrons of HeH⁺, whose hydrogen has no density maximum (STO-3G) | 2 | 2 × 10⁻³ |
+| orbitals and derivatives on the grid of the basins | the same orbitals calculated point by point | 10⁻⁷ |
+| positions of atoms up to 1000 bohr from the origin, four number formats | water moved by that distance | 10⁻⁵ bohr |
 | charges of water | value converged with rays, points and steps | 2 × 10⁻³ |
 | gradient and Hessian | finite differences | 10⁻⁵, 10⁻⁴ |
 | position and properties of every critical point | earlier results of this plugin (`critical_points.csv`) | 10⁻⁷ in ρ, 10⁻⁵ or 10⁻⁶ in the others, 10⁻³ in path length |
 | numbers of critical points | H₂O, (H₂O)₂, CH₂, C₆H₆, cubane | exact, Poincaré–Hopf |
 
-A one-time comparison with another program is described in
-[`tests/README.md`](../tests/README.md).
+Checks that were made once and are not part of `tests/`:
+
+- **Another program.** Critical points of seven systems, and charges and ∫∇²ρ of the basins, were
+  compared with Multiwfn; see [`tests/README.md`](../tests/README.md).
+- **Invariance.** Rotating, moving and reordering the atoms changed neither the critical points nor
+  the bonded atoms, and ρ by less than 10⁻¹¹. Charges changed by up to 0.004, the error of 600 rays.
+- **Completeness.** A denser search found no further point in 52 random clusters.
+
+[Issue 23](https://github.com/HiroYokoyama/moleditpy_qtaim_analyzer/issues/23) is the record of the
+audit of version 0.7.2, with the faults that were found, the known limits and what was not covered.
 
 ## 7. Drawing and the timer
 
