@@ -33,6 +33,7 @@ _LAYERS = {
     "map_fill": "Filled",
     "map_lines": "Contour lines",
     "map_atoms": "Atoms",
+    "map_labels": "Atom labels",
     "map_cps": "Critical points",
     "map_paths": "Bond paths",
 }
@@ -83,6 +84,17 @@ class _AutoSpin(QSpinBox):
         start = self.number() or self.automatic
         lowest = self.minimum() + 1
         self.setValue(max(lowest, start + steps * self.singleStep()))
+
+
+def free_side(positions, k):
+    """The direction from atom *k* away from its neighbors, for its label."""
+    away = positions[k] - positions
+    distance = np.linalg.norm(away, axis=1)
+    near = distance > 1e-3
+    pull = (away[near] / distance[near, None] ** 5).sum(axis=0)
+    size = np.linalg.norm(pull)
+    even = size < 0.05 * (distance[near] ** -4.0).sum() or not near.any()
+    return np.array([0.8, 0.8]) if even else pull / size
 
 
 def level_colors(quantity, options):
@@ -396,15 +408,25 @@ class MapWindow(QDialog):
                     color=options["color_paths"],
                     lw=options["size_map_paths"],
                 )
-        if options["map_atoms"]:
-            wfn = self.owner.wfn
-            for k, (x, y, height) in enumerate(flat(wfn.coords)):
-                if abs(height) <= reach:
-                    ax.text(
-                        x, y, report.atom_label(wfn, k), ha="center", va="center",
-                        fontsize=options["size_map_text"], clip_on=True,
-                        bbox={"boxstyle": "round,pad=0.15", "fc": "white", "alpha": 0.8, "lw": 0},
-                    )  # fmt: skip
+        wfn = self.owner.wfn
+        atoms = flat(wfn.coords)
+        shown = np.flatnonzero(np.abs(atoms[:, 2]) <= reach)
+        if options["map_atoms"] and len(shown):
+            ax.plot(
+                atoms[shown, 0], atoms[shown, 1], "o",
+                ms=options["size_map_points"], color="black", gid="atoms",
+            )  # fmt: skip
+        if options["map_labels"]:
+            dot, size = 0.5 * options["size_map_points"], options["size_map_text"]
+            for k in shown:
+                text = report.atom_label(wfn, k)
+                gap = np.array([dot + 0.35 * size * len(text) + 3, dot + 0.8 * size])
+                ax.annotate(
+                    text, atoms[k, :2],
+                    gap * free_side(atoms[:, :2], k), textcoords="offset points",
+                    ha="center", va="center", fontsize=options["size_map_text"],
+                    bbox={"boxstyle": "round,pad=0.15", "fc": "white", "alpha": 0.8, "lw": 0},
+                )  # fmt: skip
         if options["map_cps"]:
             for point in points:
                 x, y, height = flat(point.position)[0]

@@ -98,11 +98,13 @@ and bond paths.
 
 - **Grid points** sets how fine the map is, along the longer × the shorter side. An empty second
   field takes the same distance between the points in both directions and shows the number in gray.
-- The contours are at 2, 4 and 8 times powers of ten (atomic units). For ∇²ρ, red with solid
-  lines is positive and blue with dashed lines is negative, where the density is concentrated.
+- The contours are at 2, 4 and 8 times powers of ten (atomic units). For ∇²ρ, red is
+  positive and blue is negative, where the density is concentrated. **Contour lines** adds lines,
+  solid for positive and dashed for negative values.
   Colors, line widths and sizes can be changed in **Drawing Settings...**.
 - Atoms, critical points and bond paths are marked if they lie within the given distance of the
   plane; the others are left out.
+- **Atoms** draws a black dot at each nucleus, **Atom labels** the name beside it.
 - **Show in 3D view** draws the map on its plane in the main window.
 - **Export CSV...** writes the values with their positions, **Save Image...** a PNG, SVG or PDF.
 
