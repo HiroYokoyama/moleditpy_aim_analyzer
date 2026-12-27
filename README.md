@@ -117,6 +117,10 @@ and bond paths.
 - **Show in 3D view** draws the map on its plane in the main window.
 - **Export CSV...** writes the values with their positions, **Save Image...** a PNG, SVG or PDF.
 
+![Map Settings with the color map jet, and the map in its window and in the 3D view](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/map_settings.png)
+
+*∇²ρ of cubane with the color map jet and equal steps from −1 to 1.*
+
 Maps are not saved in the project file.
 
 Exported CSV files start with comment lines (`#`): the version of the plugin, the wavefunction file

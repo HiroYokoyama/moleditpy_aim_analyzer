@@ -139,7 +139,10 @@ class _SettingsDialog(QDialog):
             color = self.values[key]
             text = "black" if qGray(QColor(color).rgb()) > 140 else "white"
             button.setText(color)
-            button.setStyleSheet(f"background-color: {color}; color: {text}")
+            button.setStyleSheet(
+                f"QPushButton {{ background-color: {color}; color: {text} }}"
+                "QPushButton:disabled { background-color: #d8d8d8; color: #a0a0a0 }"
+            )
         widgets = [*self.spins.values(), *self.checks.values(), *self.choices.values()]
         for widget in widgets:
             widget.blockSignals(True)
