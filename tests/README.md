@@ -51,7 +51,7 @@ system was not compared. For HCl (RHF/def2-TZVP) the searches from the nuclei an
 find the bond point; evaluated at the position this plugin finds, Multiwfn gives a gradient of
 5 × 10⁻¹⁰ and the same ρ, ∇²ρ, G and V within 2 × 10⁻⁹.
 
-All of these comparisons were made or repeated with version 0.7.3.
+The values of this plugin in this section, except the attempt with CH₂, are from version 0.7.3.
 
 The values in `critical_points.csv` for the first five systems are the ones that were compared.
 The bond path lengths, the atoms assigned to each bond and all values of CH₂ and of the Gaussian files were not.
@@ -65,7 +65,7 @@ refinement of the boundaries):
 | ∫∇²ρ over O, same | 0.0004 | 0.0067 | 0.0036 |
 | q(O), donor of the water dimer | −1.2576 | −1.2672 | −1.2650 |
 | q(H), benzene | 0.024 | 0.023 to 0.029 | |
-| DI(C, C) of a bond, benzene | 1.400 | 1.402 | |
+| DI(C, C) of a bond, benzene | 1.399 | 1.402 | |
 | q(Cl), HCl RHF/def2-TZVP | −0.3095 | −0.3106 | |
 | ∫∇²ρ over Cl, same | 0.0002 | −0.0033 | |
 | q(Br), HBr RHF/def2-TZVP | −0.1149 | −0.1141 | |
