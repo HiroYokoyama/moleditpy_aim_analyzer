@@ -244,3 +244,119 @@ def test_empty_orbitals_do_not_hide_the_spins():
         np.testing.assert_allclose(np.delete(found[0], place), alpha)
         np.testing.assert_allclose(np.delete(found[1], place), beta)
         assert found[0][place] == found[1][place] == 0
+
+
+def test_open_shell_natural_orbitals_do_not_split_unpaired_spin():
+    from qtaim_analyzer.wavefunction import parse_wfx
+
+    text = text_of("gaussian_ch3.wfx")
+    occ = [1.999, 1.982, 1.980, 1.980, 0.991, 0.022, 0.020, 0.020, 0.006]
+    block = "\n".join(f" {x:.12e}" for x in occ)
+    text = re.sub(
+        r"(<Molecular Orbital Occupation Numbers>\n).*?(\n</Molecular Orbital Occupation Numbers>)",
+        rf"\g<1>{block}\2",
+        text,
+        flags=re.DOTALL,
+    )
+    for spin_tag in ("Unknown", "Alpha and Beta"):
+        tagged = re.sub(
+            r"(<Molecular Orbital Spin Types>\n).*?(\n</Molecular Orbital Spin Types>)",
+            rf"\g<1>{(' ' + spin_tag + chr(10)) * 9}</Molecular Orbital Spin Types>",
+            text,
+            flags=re.DOTALL,
+        )
+        wfn = parse_wfx(tagged)
+        assert wfn.spin_occupations() is None
+    wfn.spins = None
+    assert wfn.spin_occupations() is None
+
+
+def test_two_electron_uhf_and_overflowed_core_energies():
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    norm_s = (2 * 0.5 / np.pi) ** 0.75
+    h2_bs = Wavefunction(
+        ["H", "H"],
+        [[0, 0, -2.0], [0, 0, 2.0]],
+        [1, 1],
+        [0, 1],
+        [1, 1],
+        [0.5, 0.5],
+        [[norm_s, 0.0], [0.0, norm_s]],
+        [1.0, 1.0],
+    )
+    h2_bs.energies = np.array([-0.5, -0.5])
+    alpha, beta = h2_bs.spin_occupations()
+    assert alpha.tolist() == [1.0, 0.0] and beta.tolist() == [0.0, 1.0]
+
+    # Orthogonal degenerate 2p_x / 2p_y triplet orbitals must not be split as singlet.
+    norm_p = norm_s * np.sqrt(2.0)
+    he_triplet = Wavefunction(
+        ["He"],
+        [[0, 0, 0]],
+        [2],
+        [0, 0],
+        [2, 3],
+        [0.5, 0.5],
+        [[norm_p, 0.0], [0.0, norm_p]],
+        [1.0, 1.0],
+    )
+    he_triplet.energies = np.array([-0.2, -0.2])
+    assert he_triplet.spin_occupations() is None
+
+    # Deep core 1s orbital energies overflowing F12.6 to ************ keep UHF spins.
+    overflowed = re.sub(
+        r"(MO\s+[16]\s+.*?ORB\. ENERGY =\s*)\S+",
+        r"\1************",
+        text_of("ch2_triplet.wfn"),
+    )
+    alpha, beta = parse_wfn(overflowed).spin_occupations()
+    assert (alpha.sum(), beta.sum()) == (5.0, 3.0)
+
+
+def test_wfn_and_wfx_format_variants():
+    from qtaim_analyzer.wavefunction import _integers, parse_wfx
+
+    # MO100 / MO***** / NO headers and integer CHARGE = 8
+    water = (
+        text_of("h2o_631gd.wfn")
+        .replace("MO  5", "MO100")
+        .replace("CHARGE =  8.0", "CHARGE =  8")
+    )
+    assert len(parse_wfn(water).occupations) == 5
+    natural = re.sub(r"(?m)^MO\s", "NO ", text_of("h2o_631gd.wfn"))
+    assert len(parse_wfn(natural).occupations) == 5
+
+    # Full element names (GAMESS) and custom atom labels (Ha2, 1H)
+    heh = re.sub(
+        r"He\s*1", "HELIUM 1", re.sub(r"H\s+2", "HYDROGEN2", text_of("heh_sto.wfn"))
+    )
+    parsed = parse_wfn(heh)
+    assert parsed.symbols == ["He", "H"] and parsed.missing_cores() == []
+
+    # Space-separated Fortran *** overflow and malformed MO header exponents -> WfnError
+    with pytest.raises(WfnError):
+        _integers(["CENTRE ASSIGNMENTS    1  2 ***"], 3, 1000)
+    with pytest.raises(WfnError):
+        parse_wfn(
+            text_of("h2o_631gd.wfn").replace(
+                "OCC NO =   2.00000000", "OCC NO = 2.0D", 1
+            )
+        )
+
+    # .wfx 3-digit letterless exponents, single-line tags, mixed-case closing tags, <Atomic Numbers>
+    wfx = text_of("h2o_def2svp.wfx")
+    wfx = re.sub(
+        r"<Number of Nuclei>\s*3\s*</Number of Nuclei>",
+        "<Number of Nuclei> 3 </number of nuclei>",
+        wfx,
+    )
+    wfx = wfx.replace("O1", "8Ow").replace("H2", "1Ha").replace("H3", "HYDROGEN")
+    match = re.search(
+        r"(<Molecular Orbital Primitive Coefficients>.*?)(-?\d+\.\d+E[-+]\d+)",
+        wfx,
+        re.DOTALL,
+    )
+    wfx = wfx[: match.start(2)] + "0.123456789012-105" + wfx[match.end(2) :]
+    parsed_wfx = parse_wfx(wfx)
+    assert parsed_wfx.symbols == ["O", "H", "H"] and parsed_wfx.missing_cores() == []
