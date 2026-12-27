@@ -1,6 +1,7 @@
 """Core densities of .wfx files and the integration of atomic basins."""
 
 import os
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -226,3 +227,31 @@ def test_threads(monkeypatch):
         wfn.before_chunk = stop
         with pytest.raises(KeyError):
             integrate(wfn, rays=60)
+
+
+def test_laplacian_of_a_heavier_atom():
+    """The 1s electrons of chlorine are too steep for the quadrature."""
+    result = integrate(load("hcl.wfn"), rays=300)
+    np.testing.assert_allclose(result.laplacian, 0, atol=2e-3)
+    assert result.electrons.sum() == pytest.approx(18, abs=1e-3)
+
+
+def test_hydrogen_without_a_maximum():
+    """It must not take the electrons of its neighbour as well."""
+    result = integrate(load("heh_sto.wfn"), rays=300)
+    assert result.electrons.sum() == pytest.approx(2, abs=2e-3)
+    assert result.electrons[0] > 1.95
+
+
+def test_ratio_of_the_energy_densities_is_positive():
+    """Far out, the virial theorem can give a positive V with Gaussian functions."""
+    wfn = load("h2o_631gd.wfn")
+    point = analyze(wfn).of_kind("BCP")[0]
+    column = report.COLUMNS.index("|V|/G")
+    before = report.row(wfn, point)[column]
+    assert float(before) > 0
+    point = SimpleNamespace(
+        **{name: getattr(point, name) for name in dir(point) if name[0] != "_"}
+    )
+    point.potential = -point.potential
+    assert report.row(wfn, point)[column] == before

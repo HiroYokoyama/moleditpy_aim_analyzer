@@ -135,7 +135,9 @@ def row(wfn, point):
         fixed(point.kinetic),
         fixed(point.potential),
         fixed(point.energy),
-        fixed(-point.potential / point.kinetic if point.kinetic > 1e-12 else None, 4),
+        fixed(
+            abs(point.potential) / point.kinetic if point.kinetic > 1e-12 else None, 4
+        ),
         fixed(None if length is None else length * BOHR_TO_ANGSTROM, 4),
     ]
 

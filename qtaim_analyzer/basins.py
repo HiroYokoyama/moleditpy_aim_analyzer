@@ -213,7 +213,9 @@ class _Field:
 def _capture_radii(wfn, centers, unit):
     """Radius around each maximum within which the density only falls outward.
 
-    A path uphill that enters such a sphere cannot leave it. Where core electrons are
+    A path uphill that enters such a sphere cannot leave it. No sphere reaches another
+    maximum: around a hydrogen without a maximum of its own the density may fall only
+    outside of the whole molecule. Where core electrons are
     missing the density first rises to the outermost shell of the file, and the sphere has
     to contain that shell. ValueError if there is no such sphere.
     """
@@ -226,6 +228,8 @@ def _capture_radii(wfn, centers, unit):
         rho, grad = wfn.gradient(points.reshape(-1, 3))
         grad = grad.reshape(points.shape)
         falls = (np.einsum("rni,ni->rn", grad, unit) < 0).all(axis=1)
+        others = np.linalg.norm(np.delete(centers, a, axis=0) - center, axis=1)
+        falls &= trial < others.min(initial=np.inf)
         if no_core:
             shell = int(np.median(rho.reshape(len(trial), -1), axis=1).argmax())
             falls[:shell] = False
@@ -337,7 +341,7 @@ def _ray_nodes(crossings, order):
 def _core_laplacian(wfn, a, points, r):
     """Laplacian of the core density, without that of atom *a* itself close to it.
 
-    There it is too steep for the quadrature; _core_flux has its integral.
+    There it is too steep for the quadrature; _inner_flux has its integral.
     """
     total = np.zeros(len(points))
     for atom in np.unique(wfn.core_centers):
@@ -349,8 +353,17 @@ def _core_laplacian(wfn, a, points, r):
     return total
 
 
+def _inner_flux(wfn, center, unit):
+    """The integral of the Laplacian within _INNER of *center*, by the divergence theorem.
+
+    The 1s electrons of heavier atoms are too steep there for the quadrature.
+    """
+    slope = np.einsum("ni,ni->n", wfn.gradient(center + _INNER * unit)[1], unit)
+    return 4 * np.pi * _INNER**2 * slope.mean()
+
+
 def _core_flux(wfn, a):
-    """The integral that _core_laplacian leaves out, by the divergence theorem."""
+    """As _inner_flux, but only of the core density of atom *a*."""
     mine = wfn.core_centers == a
     alpha, factor = wfn.core_exponents[mine], wfn.core_coefficients[mine]
     slope = (-2 * alpha * _INNER * np.exp(-alpha * _INNER**2)) @ factor
@@ -389,11 +402,17 @@ def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
         r, weight, ray = _ray_nodes(crossings[number], order)
         points = centers[a] + r[:, None] * unit[ray]
         weight = weight * 4 * np.pi / rays
-        laplacian[a] += _core_flux(wfn, a)
+        # The usual case, but hydrogen can have its surface closer than that.
+        whole = all(not ends or ends[0] > _INNER for ends in crossings[number])
+        laplacian[a] += (
+            _inner_flux(wfn, centers[a], unit) if whole else _core_flux(wfn, a)
+        )
 
-        def share(part, a=a, points=points, r=r, weight=weight):
+        def share(part, a=a, points=points, r=r, weight=weight, whole=whole):
             density, second, phi = wfn.values(points[part])
             second = second + _core_laplacian(wfn, a, points[part], r[part])
+            if whole:
+                second = np.where(r[part] < _INNER, 0.0, second)
             w = weight[part]
             return w @ density, w @ second, (phi * w[:, None]).T @ phi
 

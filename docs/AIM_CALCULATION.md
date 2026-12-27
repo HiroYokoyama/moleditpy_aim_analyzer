@@ -168,9 +168,10 @@ Kohn–Sham orbitals. With fractional occupations it is an approximation. Core e
 effective core potential count in N and q but not in LI and DI. If the file does not tell the
 spins, LI and DI are left out.
 
-`Integral of Laplacian` vanishes for an exact basin and so shows errors of the surface. The core
-density of an atom is too steep for the quadrature within 0.3 bohr of its nucleus; that part
-follows from the slope at 0.3 bohr (`_core_flux`).
+`Integral of Laplacian` vanishes for an exact basin and so shows errors of the surface. The
+density of the inner electrons is too steep for the quadrature within 0.3 bohr of a nucleus; that
+part follows from the slope at 0.3 bohr (`_inner_flux`, or `_core_flux` for the core density alone
+if the surface comes closer).
 
 Without the core electrons of an atom, its density first rises with the distance from the nucleus.
 The sphere of step 1 then has to contain the outermost shell. If there is none, as for iodine
@@ -238,7 +239,7 @@ shorter side.
 `section.compute` evaluates ρ and ∇²ρ at every grid point with the formulas of section 3; nothing
 is interpolated. The 3D view shows the same grid with the colors of the figure.
 
-The levels are 0.001 and 2, 4, 8 × 10ⁿ with n from −3 to 1, for ∇²ρ with both signs and zero.
+The levels are 2, 4, 8 × 10ⁿ with n from −3 to 1; also 0.001 for ρ, and both signs and zero for ∇²ρ.
 Critical points and paths are the calculated ones, projected onto the plane.
 
 ## 8. Limits
