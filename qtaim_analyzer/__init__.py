@@ -5,7 +5,7 @@ import ntpath
 import os
 
 PLUGIN_NAME = "QTAIM Analyzer"
-PLUGIN_VERSION = "0.8.4"
+PLUGIN_VERSION = "0.8.5"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Atoms-in-molecules (QTAIM) analysis of wavefunction files (.wfn, .wfx): finds the bond, "
@@ -14,7 +14,7 @@ PLUGIN_DESCRIPTION = (
     "Laplacian. Atomic charges and shared electrons from the atomic basins."
 )
 PLUGIN_CATEGORY = "Analysis"
-PLUGIN_TAGS = ["Analysis", "DFT"]
+PLUGIN_TAGS = ["Analysis", "DFT", "Wavefunction"]
 PLUGIN_DEPENDENCIES = ["matplotlib>=3.6.2"]  # older ones fail with PySide6
 PLUGIN_OPTIONAL_DEPENDENCIES = []
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
