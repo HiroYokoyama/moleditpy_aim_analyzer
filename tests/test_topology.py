@@ -209,3 +209,21 @@ def test_ecp_without_core_density():
         incomplete = analyze(large)
         assert not incomplete.complete
         assert "not 1" in report.summary(large, incomplete)
+
+
+def test_li2_non_nuclear_attractor_and_pyrene_cation():
+    """Real ORCA wavefunctions with a non-nuclear attractor (Li2) and 105 MOs (pyrene+)."""
+    li2 = load("li2")
+    found = analyze(li2)
+    assert found.counts == (3, 2, 0, 0) and found.complete
+    ncps = found.of_kind("NCP")
+    assert len(ncps) == 1 and ncps[0].name == "NNA1"
+    assert np.allclose(ncps[0].position, 0.0, atol=1e-5)
+    assert ncps[0].rho == pytest.approx(0.013796, abs=1e-5)
+    bonds = found.of_kind("BCP")
+    assert {b.atoms for b in bonds} == {(0, 2), (1, 2)}
+    assert all(b.rho == pytest.approx(0.013169, abs=1e-5) for b in bonds)
+
+    pyrene = load("pyrene_cation")
+    pyrene_top = analyze(pyrene)
+    assert pyrene_top.counts == (26, 29, 4, 0) and pyrene_top.complete

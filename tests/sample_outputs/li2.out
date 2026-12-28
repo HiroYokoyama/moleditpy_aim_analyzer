@@ -1,0 +1,76 @@
+                         Program Version 6.1.1  -  RELEASE   -
+
+  * Starting time: REMOVED
+  * Host name:     REMOVED
+  * Process ID:    REMOVED
+  * Working dir.:  REMOVED
+================================================================================
+                                       INPUT FILE
+================================================================================
+NAME = li2.inp
+|  1> ! RHF 6-311G(d) TightSCF
+|  2> %pal nprocs 4 end
+|  3> %maxcore 1000
+|  4> * xyz 0 1
+|  5> Li  0.000000  0.000000 -1.336500
+|  6> Li  0.000000  0.000000  1.336500
+|  7> *
+|  8>
+|  9>                          ****END OF INPUT****
+================================================================================
+
+                       ****************************
+                       * Single Point Calculation *
+                       ****************************
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  Li     0.000000    0.000000   -1.336500
+  Li     0.000000    0.000000    1.336500
+
+----------------------------
+               *           SCF CONVERGED AFTER  12 CYCLES          *
+               *****************************************************
+
+             **** ENERGY FILE WAS UPDATED (li2.en.tmp) ****
+
+----------------
+TOTAL SCF ENERGY
+----------------
+
+Total Energy       :        -14.86998657505817 Eh            -404.63291 eV
+
+Components:
+Nuclear Repulsion  :          1.78174144208754 Eh              48.48365 eV
+Electronic Energy  :        -16.65172801714571 Eh            -453.11656 eV
+One Electron Energy:        -23.13056259559960 Eh            -629.41461 eV
+Two Electron Energy:          6.47883457845388 Eh             176.29805 eV
+
+Virial components:
+Potential Energy   :        -29.75885660622401 Eh            -809.77966 eV
+Kinetic Energy     :         14.88887003116584 Eh             405.14675 eV
+Virial Ratio       :          1.99873170656550
+
+---------------
+SCF CONVERGENCE
+---------------
+
+  Last Energy change         ...    7.7087e-09  Tolerance :   1.0000e-08
+  Last MAX-Density change    ...    1.8677e-05  Tolerance :   1.0000e-07
+  Last RMS-Density change    ...    3.4018e-06  Tolerance :   5.0000e-09
+  Last DIIS Error            ...    2.5737e-03  Tolerance :   5.0000e-07
+  Last Orbital Gradient      ...    3.4798e-06  Tolerance :   1.0000e-05
+  Last Orbital Rotation      ...    8.1128e-06  Tolerance :   1.0000e-05
+
+----------------
+FINAL SINGLE POINT ENERGY       -14.869986575058
+-------------------------   --------------------
+
+           ************************************************************
+           *        Program running with 4 parallel MPI-processes     *
+           *              working on a common directory               *
+           ************************************************************
+
+------------------------------------------------------------------------------
+                             ****ORCA TERMINATED NORMALLY****

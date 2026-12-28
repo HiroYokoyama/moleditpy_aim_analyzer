@@ -291,3 +291,16 @@ def test_shallow_non_nuclear_attractors():
     result = integrate(wfn, maxima, rays=300)
     assert result.electrons.sum() == pytest.approx(6.0, abs=3e-3)
     assert result.electrons[2] == pytest.approx(result.electrons[3], abs=2e-3)
+
+
+def test_li2_real_non_nuclear_attractor_basins():
+    """Real ORCA Li2 (RHF/6-311G(d)): symmetric Li basins and ~1.11 e in NNA1."""
+    wfn = load("li2.wfn")
+    ncps = analyze(wfn).of_kind("NCP")
+    assert [p.name for p in ncps] == ["NNA1"]
+    result = integrate(wfn, [p.position for p in ncps], rays=600)
+    assert result.electrons[0] == pytest.approx(result.electrons[1], abs=1e-3)
+    assert result.electrons[0] == pytest.approx(2.439, abs=5e-3)
+    assert result.electrons[2] == pytest.approx(1.111, abs=5e-3)
+    assert result.electrons.sum() == pytest.approx(5.988, abs=5e-3)
+    assert np.abs(result.laplacian).max() < 0.01
