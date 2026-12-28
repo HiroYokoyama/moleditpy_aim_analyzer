@@ -399,5 +399,6 @@ def analyze(wfn, progress=None):
     numbers = dict.fromkeys(KIND_NAMES, 0)
     for point in points:
         numbers[point.kind] += 1
-        point.name = f"{point.kind}{numbers[point.kind]}"
+        prefix = "NNA" if point.kind == "NCP" else point.kind
+        point.name = f"{prefix}{numbers[point.kind]}"
     return Topology(points, n_nuclei)

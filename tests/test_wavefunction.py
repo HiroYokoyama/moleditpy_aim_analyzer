@@ -343,6 +343,12 @@ def test_wfn_and_wfx_format_variants():
                 "OCC NO =   2.00000000", "OCC NO = 2.0D", 1
             )
         )
+    with pytest.raises(WfnError):
+        parse_wfn(
+            text_of("h2o_631gd.wfn").replace(
+                "ORB. ENERGY = -20.55519269", "ORB. ENERGY = 2.0D", 1
+            )
+        )
 
     # .wfx 3-digit letterless exponents, single-line tags, mixed-case closing tags, <Atomic Numbers>
     wfx = text_of("h2o_def2svp.wfx")
@@ -360,3 +366,14 @@ def test_wfn_and_wfx_format_variants():
     wfx = wfx[: match.start(2)] + "0.123456789012-105" + wfx[match.end(2) :]
     parsed_wfx = parse_wfx(wfx)
     assert parsed_wfx.symbols == ["O", "H", "H"] and parsed_wfx.missing_cores() == []
+
+
+def test_real_orca_100_plus_orbitals():
+    text = text_of("pyrene_cation.wfn")
+    assert "\nMO100 " in text
+    wfn = parse_wfn(text)
+    assert len(wfn.symbols) == 26
+    assert len(wfn.occupations) == 105
+    assert wfn.electrons == pytest.approx(105.0)
+    alpha, beta = wfn.spin_occupations()
+    assert (alpha.sum(), beta.sum()) == (pytest.approx(53.0), pytest.approx(52.0))
