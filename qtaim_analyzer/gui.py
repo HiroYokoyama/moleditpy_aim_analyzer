@@ -1060,7 +1060,7 @@ class AimDialog(QDialog):
         labels = [
             (p.position * BOHR_TO_ANGSTROM, text)
             for p in self.topology.points
-            if options.get("label_" + p.kind) and options.get("show_" + p.kind)
+            if options.get("label_" + p.kind) and options.get("show_" + p.kind, True)
             for text in [
                 report.label(p, options["label_content"], options["label_decimals"])
             ]

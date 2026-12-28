@@ -26,7 +26,13 @@ from PySide6.QtWidgets import (
 
 from . import settings
 
-_POINTS = {"BCP": "Bond", "RCP": "Ring", "CCP": "Cage", "paths": "Bond paths"}
+_POINTS = {
+    "BCP": "Bond",
+    "RCP": "Ring",
+    "CCP": "Cage",
+    "NCP": "Non-nuclear",
+    "paths": "Bond paths",
+}
 
 
 def no_default_button(window):
@@ -264,6 +270,7 @@ class DrawingSettingsDialog(_SettingsDialog):
         self._check(form, "label_BCP", "Bond critical points")
         self._check(form, "label_RCP", "Ring critical points")
         self._check(form, "label_CCP", "Cage critical points")
+        self._check(form, "label_NCP", "Non-nuclear attractors")
         self.content = self._choice(
             form, "label_content", "Text:", settings.LABEL_CONTENTS
         )

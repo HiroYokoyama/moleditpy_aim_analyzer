@@ -1845,3 +1845,25 @@ def test_zero_host_actors_move_highlights_and_restore_during_worker(context, qap
 def test_open_file_draws_molecule_once(context, qapp):
     open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
     assert context.draw_calls == 1
+
+
+def test_nna_show_and_label_settings(context, qapp):
+    from qtaim_analyzer.topology import CriticalPoint, Topology
+
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    nna = CriticalPoint(
+        kind="NCP",
+        position=np.array([0.0, 0.0, 0.5]),
+        rho=0.1,
+        laplacian=-0.2,
+        eigenvalues=np.array([-0.1, -0.05, -0.05]),
+        kinetic=0.05,
+        name="NNA1",
+    )
+    window.topology = Topology([*window.topology.points, nna], window.topology.n_nuclei)
+    window.change_settings({"show_NCP": True, "label_NCP": True})
+    assert "aim_NCP" in context.plotter.actors
+    assert "NNA1" in context.plotter.actors.get("aim_labels-labels", ())
+    window.change_settings({"show_NCP": False})
+    assert "aim_NCP" not in context.plotter.actors
+    assert "NNA1" not in context.plotter.actors.get("aim_labels-labels", ())

@@ -285,8 +285,9 @@ def test_shallow_non_nuclear_attractors():
         [[core, 0, 0, 0], [0, 0, core, 0], [0, weight * valence, 0, weight * valence]],
         [2.0, 2.0, 2.0],
     )
-    maxima = [p.position for p in analyze(wfn).of_kind("NCP")]
-    assert len(maxima) == 2
+    ncps = analyze(wfn).of_kind("NCP")
+    assert [p.name for p in ncps] == ["NNA1", "NNA2"]
+    maxima = [p.position for p in ncps]
     result = integrate(wfn, maxima, rays=300)
     assert result.electrons.sum() == pytest.approx(6.0, abs=3e-3)
     assert result.electrons[2] == pytest.approx(result.electrons[3], abs=2e-3)
