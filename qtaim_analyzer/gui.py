@@ -569,7 +569,8 @@ class AimDialog(QDialog):
         if shown is None:
             shown = Chem.Mol(self._molecule)
             self.context.current_molecule = shown
-        self.context.draw_molecule_3d(shown)
+        else:
+            self.context.draw_molecule_3d(shown)
         self.note_molecule_actors()
         self.timer.start()
         self.context.enter_3d_viewer_mode()

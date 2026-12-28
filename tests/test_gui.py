@@ -49,9 +49,20 @@ class FakePlotter:
 class FakeContext:
     def __init__(self):
         self.plotter = FakePlotter()
-        self.current_molecule = None
+        self._current_molecule = None
+        self.draw_calls = 0
         self.windows, self.menus, self.resets = {}, {}, []
         self.project, self.messages, self.modified = None, [], 0
+
+    @property
+    def current_molecule(self):
+        return self._current_molecule
+
+    @current_molecule.setter
+    def current_molecule(self, mol):
+        self._current_molecule = mol
+        if mol is not None:
+            self.draw_molecule_3d(mol)
 
     def register_document_reset_handler(self, callback):
         self.resets.append(callback)
@@ -85,6 +96,7 @@ class FakeContext:
 
     def draw_molecule_3d(self, mol):
         """As the host does: everything goes, then the molecule is drawn anew."""
+        self.draw_calls += 1
         self.plotter.actors.clear()
         self.plotter.actors["atoms"] = pv.Actor()
 
@@ -1828,3 +1840,8 @@ def test_zero_host_actors_move_highlights_and_restore_during_worker(context, qap
     qapp.processEvents()
     assert old_worker.isFinished() and window._worker is None
     assert window.wfn.symbols == ["O", "H", "H"] and window.table.rowCount() == 2
+
+
+def test_open_file_draws_molecule_once(context, qapp):
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
+    assert context.draw_calls == 1
