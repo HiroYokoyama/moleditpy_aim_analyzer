@@ -5,7 +5,7 @@ import ntpath
 import os
 
 PLUGIN_NAME = "QTAIM Analyzer"
-PLUGIN_VERSION = "0.8.5"
+PLUGIN_VERSION = "0.8.6"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Atoms-in-molecules (QTAIM) analysis of wavefunction files (.wfn, .wfx): finds the bond, "
@@ -112,5 +112,6 @@ def initialize(context):
     context.register_load_handler(load_state)
     context.register_document_reset_handler(handle_reset)
     context.add_menu_action(
-        "Extensions/QTAIM Analyzer...", lambda: _open_window(context, auto_load=True)
+        "Analysis/Wavefunction/QTAIM Analyzer...",
+        lambda: _open_window(context, auto_load=True),
     )

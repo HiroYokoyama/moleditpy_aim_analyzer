@@ -117,7 +117,7 @@ def context(qapp):
 
 
 def open_file(ctx, path):
-    ctx.menus["Extensions/QTAIM Analyzer..."]()
+    ctx.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()
     ctx.windows[plugin.WINDOW_ID].load_file(str(path))
 
 
@@ -142,7 +142,7 @@ def test_metadata():
 
 def test_registration(context):
     # FakeContext has no file opener or drop handler: using one would fail here.
-    assert list(context.menus) == ["Extensions/QTAIM Analyzer..."]
+    assert list(context.menus) == ["Analysis/Wavefunction/QTAIM Analyzer..."]
     assert len(context.resets) == 1
 
 
@@ -346,7 +346,7 @@ def test_cancel_before_the_first_result(context, qapp):
 
 
 def test_opening_does_not_calculate(context, qapp):
-    context.menus["Extensions/QTAIM Analyzer..."]()
+    context.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()
     window = context.windows[plugin.WINDOW_ID]
     assert not window.calculate_button.isEnabled()
     assert context.save() == {}  # nothing open, and no molecule either
@@ -452,7 +452,7 @@ def map_and_wait(window, qapp):
 def test_map_before_and_after_the_search(context, qapp, tmp_path, monkeypatch):
     from qtaim_analyzer import gui, map_window
 
-    context.menus["Extensions/QTAIM Analyzer..."]()
+    context.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()
     window = context.windows[plugin.WINDOW_ID]
     assert not window.map_button.isEnabled()
     window.load_file(os.path.join(FOLDER, "benzene.wfn"))
@@ -711,7 +711,7 @@ def drag(kind, paths, actions=None):
 def test_drop_a_file_on_the_window(context, qapp, tmp_path):
     from PySide6.QtCore import Qt
 
-    context.menus["Extensions/QTAIM Analyzer..."]()
+    context.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()
     window = context.windows[plugin.WINDOW_ID]
     other = tmp_path / "notes.txt"
     other.write_text("x")
@@ -943,7 +943,7 @@ def test_selection_survives_the_integration(context, qapp):
 def test_file_dropped_on_a_closing_window(context, qapp, monkeypatch):
     from qtaim_analyzer import gui
 
-    context.menus["Extensions/QTAIM Analyzer..."]()
+    context.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()
     window = context.windows[plugin.WINDOW_ID]
     path = os.path.join(FOLDER, "cubane.wfn")
     monkeypatch.setattr(gui, "dropped_file", lambda _event: path)
@@ -972,7 +972,7 @@ def test_settings_are_written_once_on_closing(context, qapp, monkeypatch):
     saved = settings.load_settings()
     assert (saved["show_RCP"], saved["map_fill"]) == (False, False)
     assert saved["point_radius"] == 0.2
-    context.menus["Extensions/QTAIM Analyzer..."]()
+    context.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()
     context.windows[plugin.WINDOW_ID].close()  # nothing changed
     assert len(written) == 1
 
@@ -1079,7 +1079,7 @@ def test_presets(context, qapp, monkeypatch):
     assert window.settings["color_BCP"] == "#123456"
 
     window.close()
-    context.menus["Extensions/QTAIM Analyzer..."]()  # kept
+    context.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()  # kept
     window = context.windows[plugin.WINDOW_ID]
     assert set(window.presets) == {"Poster"}
     window.open_settings()
@@ -1316,7 +1316,7 @@ def test_old_objects_are_deleted(context, qapp):
     delete()
     assert not isValid(worker) and window.topology is not None
     window.close()
-    context.menus["Extensions/QTAIM Analyzer..."]()
+    context.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()
     delete()
     assert not isValid(window)
     assert context.windows[plugin.WINDOW_ID].isVisible()

@@ -40,7 +40,7 @@ draws them with the bond paths in the 3D view of the main window.
 1. Write a wavefunction file. ORCA: `orca_2aim name` after the calculation. Gaussian:
    `Output=WFN` or, with an effective core potential, `Output=WFX` in the route and the file name
    at the end of the input.
-2. Choose **Extensions ▸ QTAIM Analyzer...** and open the file with **Open WFN/WFX File...**
+2. Choose **Analysis ▸ Wavefunction ▸ QTAIM Analyzer...** and open the file with **Open WFN/WFX File...**
    or drop it on this window. Its molecule replaces the open document; MoleditPy asks first if there
    are unsaved changes. The file does not become the current file of MoleditPy.
 3. Check what you want and press **Calculate**. The critical points of small molecules take less
