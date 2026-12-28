@@ -218,12 +218,32 @@ def test_li2_non_nuclear_attractor_and_pyrene_cation():
     assert found.counts == (3, 2, 0, 0) and found.complete
     ncps = found.of_kind("NCP")
     assert len(ncps) == 1 and ncps[0].name == "NNA1"
-    assert np.allclose(ncps[0].position, 0.0, atol=1e-5)
-    assert ncps[0].rho == pytest.approx(0.013796, abs=1e-5)
+    assert np.allclose(ncps[0].position, 0.0, atol=1e-6)
+    assert ncps[0].rho == pytest.approx(0.01379607, abs=1e-7)
+    assert ncps[0].laplacian == pytest.approx(-0.01278396, abs=1e-6)
+    assert ncps[0].kinetic == pytest.approx(0.00015355, abs=1e-6)
     bonds = found.of_kind("BCP")
     assert {b.atoms for b in bonds} == {(0, 2), (1, 2)}
-    assert all(b.rho == pytest.approx(0.013169, abs=1e-5) for b in bonds)
+    assert sorted(b.position[2] for b in bonds) == pytest.approx(
+        [-0.723107, 0.723107], abs=1e-5
+    )
+    for b in bonds:
+        assert b.rho == pytest.approx(0.01316859, abs=1e-7)
+        assert b.laplacian == pytest.approx(0.00425010, abs=1e-6)
+        assert b.kinetic == pytest.approx(0.00374502, abs=1e-6)
+        assert b.potential == pytest.approx(-0.00642751, abs=1e-6)
+        assert b.energy == pytest.approx(-0.00268249, abs=1e-6)
 
     pyrene = load("pyrene_cation")
     pyrene_top = analyze(pyrene)
     assert pyrene_top.counts == (26, 29, 4, 0) and pyrene_top.complete
+    bcp_rho = sorted(b.rho for b in pyrene_top.of_kind("BCP"))
+    assert bcp_rho[0] == pytest.approx(0.2825835, abs=1e-6)
+    assert bcp_rho[-1] == pytest.approx(0.3230115, abs=1e-6)
+    rcps = sorted(pyrene_top.of_kind("RCP"), key=lambda c: c.rho)
+    assert [c.rho for c in rcps] == pytest.approx(
+        [0.0192172, 0.0192172, 0.0195820, 0.0195820], abs=1e-5
+    )
+    assert [c.laplacian for c in rcps] == pytest.approx(
+        [0.1556886, 0.1556889, 0.1589757, 0.1589764], abs=1e-5
+    )

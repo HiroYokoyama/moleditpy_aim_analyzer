@@ -59,7 +59,7 @@ def molecular_grid(coords, radial=60, polar=24, azimuthal=48):
 
 
 @pytest.mark.parametrize(
-    "name", ["h2o_631gd", "h2o_ccpvqz", "water_dimer", "ch2_triplet"]
+    "name", ["h2o_631gd", "h2o_ccpvqz", "water_dimer", "ch2_triplet", "li2"]
 )
 def test_integrals_match_orca(name):
     """The integral of rho is the electron count, that of G ORCA's kinetic energy."""
