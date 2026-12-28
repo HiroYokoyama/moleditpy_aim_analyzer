@@ -3,8 +3,8 @@
 ## Sample outputs
 
 The files in `sample_outputs/` come from calculations of small textbook molecules (water,
-its dimer, triplet CH₂, the methyl radical, benzene, cubane, hydrogen iodide and
-chloride, HeH⁺) made for this project with ORCA 6.1.1 and, where the
+its dimer, triplet CH₂, the methyl radical, benzene, cubane, pyrene cation, Li₂,
+hydrogen iodide and chloride, HeH⁺) made for this project with ORCA 6.1.1 and, where the
 name starts with `gaussian_`, with Gaussian 16 (B3LYP):
 
 | Files | Origin |
@@ -16,6 +16,8 @@ name starts with `gaussian_`, with Gaussian 16 (B3LYP):
 | `gaussian_hi_ecp.wfx` | written by Gaussian (`Output=WFX`), B3LYP/def2-SVP with the core density of iodine; title changed |
 | `hi_lanl2dz.wfx`, `gaussian_hi_lanl2dz.*` | HI with a large effective core potential, B3LYP/LANL2DZ, by ORCA and Gaussian |
 | `gaussian_ch3.*` | `.wfx` and `.wfn` that Gaussian wrote for the methyl radical, UB3LYP/6-31G(d) |
+| `pyrene_cation.*` | ORCA UHF/6-31G(d) `.wfn` (105 orbitals, including `MO100`–`MO105`) and sanitized `.out` |
+| `li2.*` | ORCA RHF/6-311G(d) `.wfn` (with a non-nuclear attractor at the bond midpoint) and sanitized `.out` |
 | `gaussian_*.wfn` | written by Gaussian (`Output=WFN`) |
 | `gaussian_*.log` | output of the same jobs, passed through `tools/sanitize_gaussian_log.py` |
 | `gaussian_cubegen.csv` | density without the 1s core and Laplacian at 60 grid points per system, taken from cubes that `cubegen` wrote for the same jobs |
@@ -42,6 +44,8 @@ it.
 | Cubane, RHF/6-31G(d) | 16, 20, 6, 1 | `.wfn` |
 | HBr, RHF/def2-TZVP | 2, 1, 0, 0 | `.wfn` |
 | Br₂, RHF/def2-SVP | 2, 1, 0, 0 | `.wfn` |
+| Pyrene cation, UHF/6-31G(d) (105 MOs) | 26, 29, 4, 0 (Multiwfn default search: 28 BCPs) | `.wfn` |
+| Li₂, RHF/6-311G(d) (with NNA) | 3, 2, 0, 0 (Multiwfn default search: 3 attractors) | `.wfn` |
 
 Every bond, ring and cage critical point had its counterpart. The largest differences
 in these systems were 1 × 10⁻⁷ bohr in position,
@@ -52,6 +56,11 @@ find the bond point; evaluated at the position this plugin finds, Multiwfn gives
 5 × 10⁻¹⁰ and the same ρ, ∇²ρ, G and V within 2 × 10⁻⁹.
 
 The values of this plugin in this section, except the attempt with CH₂, are from version 0.7.3.
+Pyrene cation and Li₂ were added in version 0.8.3: across the 32 matched non-nuclear critical points
+of pyrene cation, the largest differences were 2.5 × 10⁻⁸ bohr in position, 4.7 × 10⁻¹¹ in ρ,
+2.8 × 10⁻⁹ in ∇²ρ and 1.7 × 10⁻⁹ in G, V and H; for Li₂, the non-nuclear attractor matched within
+1 × 10⁻¹⁰ bohr in position and 5 × 10⁻¹² in ρ, and at the Li–NNA bond critical point Multiwfn gave
+a gradient of 4.3 × 10⁻⁸ and the same ρ, ∇²ρ, G, V and H within 10⁻⁸.
 
 The values in `critical_points.csv` for the first five systems are the ones that were compared.
 The bond path lengths, the atoms assigned to each bond and all values of CH₂ and of the Gaussian files were not.
@@ -70,10 +79,13 @@ refinement of the boundaries):
 | ∫∇²ρ over Cl, same | 0.0002 | −0.0033 | |
 | q(Br), HBr RHF/def2-TZVP | −0.1149 | −0.1141 | |
 | ∫∇²ρ over Br, same | −0.0004 | 0.0039 | |
+| q(Li), Li₂ RHF/6-311G(d) | +0.5614 | | +0.5588 |
+| N(NNA1), Li₂ RHF/6-311G(d) | 1.1107 | | 1.1175 |
 
-The values of this plugin for water, the dimer, HCl and HBr are those with 1500 or more rays. The
+The values of this plugin for water, the dimer, HCl, HBr and Li₂ are those with 1500 or more rays. The
 differences of up to 0.01 in the charges come at least partly from the grid of Multiwfn, whose
-charge of the dimer moves towards the value of this plugin when the grid is refined.
+charge of the dimer moves towards the value of this plugin when the grid is refined; for Li₂,
+0.012 e of the diffuse 2s tail lies beyond the 9 bohr ray cutoff of this plugin.
 
 Multiwfn asks to be cited wherever it is used:
 
