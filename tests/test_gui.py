@@ -1992,7 +1992,7 @@ def test_host_knows_that_bond_orders_are_unknown(context, monkeypatch):
 
 
 def test_element_labeled_ghost_atom_is_dummy_and_roundtrips_project():
-    """Element-labeled zero-charge ghost atoms become RDKit dummy atoms with no bonds."""
+    """Element-labeled zero-charge ghost atoms become unbonded dummy atoms while real bonds stay."""
     from qtaim_analyzer import gui, project
     from qtaim_analyzer.topology import Topology
     from qtaim_analyzer.wavefunction import Wavefunction
@@ -2009,9 +2009,12 @@ def test_element_labeled_ghost_atom_is_dummy_and_roundtrips_project():
     )
     mol = gui.build_molecule(wfn)
     assert [a.GetAtomicNum() for a in mol.GetAtoms()] == [8, 1, 1, 0]
-    assert mol.GetNumBonds() == 0
+    assert mol.GetNumBonds() == 2
+    assert mol.GetAtomWithIdx(3).GetDegree() == 0
 
     saved_mol, _, _ = project.unpack(project.pack(wfn, Topology([], 3)))
     mol_saved = gui.build_molecule(saved_mol)
     assert [a.GetAtomicNum() for a in mol_saved.GetAtoms()] == [8, 1, 1, 0]
+    assert mol_saved.GetNumBonds() == 2
+    assert mol_saved.GetAtomWithIdx(3).GetDegree() == 0
     assert gui.same_geometry(mol, mol_saved)

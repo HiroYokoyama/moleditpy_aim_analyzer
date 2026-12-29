@@ -127,6 +127,7 @@ def build_molecule(wfn):
     conformer = Chem.Conformer(len(wfn.symbols))
     table = Chem.GetPeriodicTable()
     charges = getattr(wfn, "charges", None)
+    real_indices = []
     for index, (symbol, xyz) in enumerate(
         zip(wfn.symbols, wfn.coords * BOHR_TO_ANGSTROM)
     ):
@@ -141,9 +142,28 @@ def build_molecule(wfn):
         atom.SetNoImplicit(True)
         mol.AddAtom(atom)
         conformer.SetAtomPosition(index, Point3D(*map(float, xyz)))
+        if number > 0:
+            real_indices.append(index)
     mol.AddConformer(conformer)
-    if all(atom.GetAtomicNum() for atom in mol.GetAtoms()):
-        rdDetermineBonds.DetermineConnectivity(mol)
+    if len(real_indices) == len(wfn.symbols):
+        if real_indices:
+            rdDetermineBonds.DetermineConnectivity(mol)
+    elif len(real_indices) >= 2:
+        sub = Chem.RWMol()
+        sub_conf = Chem.Conformer(len(real_indices))
+        for sub_idx, orig_idx in enumerate(real_indices):
+            sub_atom = Chem.Atom(mol.GetAtomWithIdx(orig_idx).GetAtomicNum())
+            sub_atom.SetNoImplicit(True)
+            sub.AddAtom(sub_atom)
+            sub_conf.SetAtomPosition(sub_idx, conformer.GetAtomPosition(orig_idx))
+        sub.AddConformer(sub_conf)
+        rdDetermineBonds.DetermineConnectivity(sub)
+        for bond in sub.GetBonds():
+            mol.AddBond(
+                real_indices[bond.GetBeginAtomIdx()],
+                real_indices[bond.GetEndAtomIdx()],
+                bond.GetBondType(),
+            )
     result = mol.GetMol()
     result.UpdatePropertyCache(strict=False)
     Chem.FastFindRings(result)
