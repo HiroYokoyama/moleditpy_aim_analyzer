@@ -58,7 +58,7 @@ def _open_window(context, auto_load=False):
     window.show()
     window.raise_()
     window.activateWindow()
-    if auto_load and not window.path:
+    if auto_load and window.wfn is None:
         current = _current_wfn_file(context)
         if current:
             window.load_file(current, new_document=False)

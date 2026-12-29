@@ -54,6 +54,7 @@ _HOST_MARKS = (
 _POLL_MS = 250
 _PROGRESS_AFTER_MS = 400  # shorter searches show no progress window
 _DASH = 0.12  # angstrom
+_NO_FILE = "No file loaded. All values are in atomic units."
 
 
 def dropped_file(event):
@@ -184,10 +185,18 @@ def share_molecule(context, mol):
 
 
 def same_atoms(first, second):
-    """Whether two molecules consist of the same elements in the same order."""
-    return [a.GetAtomicNum() for a in first.GetAtoms()] == [
-        a.GetAtomicNum() for a in second.GetAtoms()
-    ]
+    """Whether two molecules consist of the same elements in the same order.
+
+    A dummy agrees with every element: up to version 0.8.8 a ghost atom was given to the
+    host, and so to its projects, as the element in its label.
+    """
+    if first.GetNumAtoms() != second.GetNumAtoms():
+        return False
+    pairs = zip(first.GetAtoms(), second.GetAtoms())
+    return all(
+        0 in numbers or numbers[0] == numbers[1]
+        for numbers in ((a.GetAtomicNum(), b.GetAtomicNum()) for a, b in pairs)
+    )
 
 
 def same_geometry(first, second, tolerance=0.01):
@@ -261,7 +270,7 @@ class AimDialog(QDialog):
         self.open_button = QPushButton("Open WFN/WFX File...")
         self.open_button.setToolTip("Or drop the file on this window")
         self.open_button.clicked.connect(self.choose_file)
-        self.file_label = QLabel("No file loaded. All values are in atomic units.")
+        self.file_label = QLabel(_NO_FILE)
         self.calculate_button = QPushButton("Calculate")
         self.calculate_button.setEnabled(False)
         self.calculate_button.clicked.connect(self.calculate)
@@ -1087,6 +1096,8 @@ class AimDialog(QDialog):
             self._forget_results()
             self._update_buttons()
             self.map_button.setEnabled(False)
+            self.file_label.setText(_NO_FILE)
+            self.file_label.setToolTip("")
             self.clear_overlay()
             self.status.setText(
                 "The 3D view shows another molecule now. Open the file again to "

@@ -140,8 +140,9 @@ def axes(coords, plane, chosen, margin, size, short=0, window=(None,) * 4):
     """The grid positions along both directions of the map.
 
     *size* is the number of grid points along the longer side, *short* along the other
-    one. Without *short* the points are equally far apart in both directions. *window*
-    can replace the limits of the map: low and high along the first and second direction.
+    one. Without *short* the points of the shorter side are at most as far apart as those
+    of the longer one. Both sides end exactly at the limits of the map. *window*
+    can replace these limits: low and high along the first and second direction.
     """
     low, high = automatic_limits(coords, plane, chosen, margin)
     low = np.array([a if x is None else x for a, x in zip(low, window[::2])])
@@ -150,7 +151,7 @@ def axes(coords, plane, chosen, margin, size, short=0, window=(None,) * 4):
         raise ValueError("The range of the map is empty.")
     spacing = float((high - low).max()) / (size - 1)
     out = [
-        a + spacing * np.arange(int(np.ceil((b - a) / spacing - 1e-9)) + 1)
+        np.linspace(a, b, int(np.ceil((b - a) / spacing - 1e-9)) + 1)
         for a, b in zip(low, high)
     ]
     if short:
