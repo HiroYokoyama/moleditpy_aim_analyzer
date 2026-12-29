@@ -43,11 +43,18 @@ def _open_window(context, auto_load=False):
     from .gui import AimDialog, discard
 
     window = context.get_window(WINDOW_ID)
-    if window is None or not window.isVisible():
+    try:
+        visible = window is not None and window.isVisible()
+    except RuntimeError:
+        window, visible = None, False
+    if not visible:
         old, window = window, AimDialog(context, context.get_main_window())
         context.register_window(WINDOW_ID, window)
         if old is not None:
-            discard(old)  # it would keep its results
+            try:
+                discard(old)  # it would keep its results
+            except RuntimeError:
+                pass
     window.show()
     window.raise_()
     window.activateWindow()

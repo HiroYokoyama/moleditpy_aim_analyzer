@@ -59,6 +59,8 @@ class CriticalPoint:
         """lambda1 / lambda2 - 1, defined for bond critical points only."""
         if self.kind != "BCP":
             return None
+        if self.eigenvalues[1] == 0:
+            return float("nan")
         return float(self.eigenvalues[0] / self.eigenvalues[1] - 1)
 
     @property
@@ -78,6 +80,7 @@ class Topology:
     points: list
     n_nuclei: int
     version: str = PLUGIN_VERSION  # that calculated it; empty if unknown
+    core_laplacian_at_bcp: bool = False
 
     def of_kind(self, kind):
         return [p for p in self.points if p.kind == kind]
@@ -115,7 +118,9 @@ def _newton(wfn, points, advance, steps=80):
 
     *advance* is told the fraction of the points that is finished.
     """
-    x = np.array(points, dtype=float)
+    x = np.array(points, dtype=float).reshape(-1, 3)
+    if not len(x):
+        return np.zeros((0, 3))
     total = max(len(x), 1)
     low = wfn.coords.min(axis=0) - 6.0
     high = wfn.coords.max(axis=0) + 6.0
@@ -132,8 +137,8 @@ def _newton(wfn, points, advance, steps=80):
         )
         length = np.linalg.norm(step, axis=1)
         done = length < 1e-7
-        found.append(x[done & (rho > _MIN_DENSITY)])
         x = x + step * np.minimum(1.0, 0.25 / np.maximum(length, 1e-30))[:, None]
+        found.append(x[done & (rho > _MIN_DENSITY)])
         inside = ((x > low) & (x < high)).all(axis=1)
         x = x[~done & inside & (rho > _MIN_DENSITY * 1e-2)]
     return np.concatenate(found) if found else np.zeros((0, 3))
@@ -147,6 +152,8 @@ def _nuclear_maxima(wfn):
     in where the density has no maximum near it.
     """
     nuclei = wfn.coords[wfn.charges > 0]
+    if not len(nuclei):
+        return np.zeros((0, 3))
     x = nuclei.copy()
     done = np.zeros(len(x), dtype=bool)
     for _ in range(60):
@@ -159,9 +166,9 @@ def _nuclear_maxima(wfn):
         )
         length = np.linalg.norm(step, axis=1)
         done = (length < 1e-6) & (values < 0).all(axis=1)
+        x = x + step * np.minimum(1.0, 0.05 / np.maximum(length, 1e-30))[:, None]
         if done.all():
             break
-        x = x + step * np.minimum(1.0, 0.05 / np.maximum(length, 1e-30))[:, None]
     near = np.linalg.norm(x - nuclei, axis=1) < _MAXIMUM_SHIFT
     return np.where((done & near)[:, None], x, nuclei)
 
@@ -183,7 +190,7 @@ def _ecp_radii(wfn):
     end at the outer falling sphere when one exists.
     """
     real = np.flatnonzero(wfn.charges > 0)
-    exclude = np.full(len(real), _NUCLEUS_RADIUS)
+    exclude = np.zeros(len(real))
     capture = np.zeros(len(real))
     missing = set(wfn.missing_cores())
     if not missing:
@@ -215,15 +222,29 @@ def _ecp_radii(wfn):
 def _merge(wfn, maxima, known, new, exclude=None):
     """*known* with the points of *new* that are neither in it nor belong to a nucleus."""
     points = list(known)
+    if not len(new):
+        return points
     real = wfn.coords[wfn.charges > 0]
-    nuclei = np.vstack([real, maxima])
-    radii = (
-        np.full(len(nuclei), _NUCLEUS_RADIUS)
-        if exclude is None
-        else np.concatenate([exclude, np.full(len(maxima), _NUCLEUS_RADIUS)])
-    )
-    for x in new:
-        if (np.linalg.norm(nuclei - x, axis=1) < radii).any():
+    if len(real):
+        if exclude is not None and (exclude > 0).any():
+            ecp_dist = np.linalg.norm(new[:, None] - real[None], axis=2)
+            new = new[~(ecp_dist < exclude[None]).any(axis=1)]
+            if not len(new):
+                return points
+        nuclei = np.vstack([real, maxima])
+        near_mask = (
+            np.linalg.norm(new[:, None] - nuclei[None], axis=2) < _NUCLEUS_RADIUS
+        ).any(axis=1)
+    else:
+        near_mask = np.zeros(len(new), dtype=bool)
+    is_max = np.zeros(len(new), dtype=bool)
+    if near_mask.any():
+        _, _, hess, _ = wfn.derivatives(new[near_mask])
+        vals = np.linalg.eigvalsh(hess)
+        # Only (3,-3) maxima belong to a nucleus; keep BCP/RCP/CCP even near a shifted H maximum.
+        is_max[near_mask] = (vals < 0).all(axis=1)
+    for x, nuclear_max in zip(new, is_max):
+        if nuclear_max:
             continue
         if points and np.linalg.norm(np.array(points) - x, axis=1).min() < _SAME_POINT:
             continue
@@ -255,6 +276,8 @@ def _atom_seeds(coords):
 
 def _grid_seeds(coords, spacing=0.8, margin=2.0):
     """A regular grid over the molecule, for what the atom seeds missed."""
+    if not len(coords):
+        return np.zeros((0, 3))
     low, high = coords.min(axis=0) - margin, coords.max(axis=0) + margin
     axes = [np.arange(a, b + spacing, spacing) for a, b in zip(low, high)]
     grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
@@ -337,6 +360,8 @@ def _bond_paths(wfn, nuclear, points, advance, capture=None):
     numbers = [*real, *range(len(wfn.coords), len(wfn.coords) + len(maxima))]
     others = [m[None] for m in maxima]
     attractors = np.vstack([nuclear, *others])
+    if not len(attractors):
+        return
     ends_at = np.vstack([wfn.coords[real], *others])
     radii = (
         None if capture is None else np.concatenate([capture, np.zeros(len(maxima))])
@@ -347,11 +372,27 @@ def _bond_paths(wfn, nuclear, points, advance, capture=None):
         halves = [
             (np.vstack([bond.position, path]), end) for path, end in (first, second)
         ]
-        if any(end is None for _, end in halves):
+        if any(end is None for _, end in halves) or halves[0][1] == halves[1][1]:
             continue
         halves.sort(key=lambda half: half[1])
         bond.paths = [path for path, _ in halves]
         bond.atoms = tuple(int(numbers[end]) for _, end in halves)
+
+
+def _core_laplacian_at_bcp(wfn, points):
+    """Whether EDF core density contributes significantly to ∇²ρ at any BCP."""
+    if not len(wfn.core_centers):
+        return False
+    bonds = [p for p in points if p.kind == "BCP"]
+    if not bonds:
+        return False
+    _, _, core_hess = wfn.core_derivatives(np.array([p.position for p in bonds]))
+    core_lap = np.trace(core_hess, axis1=1, axis2=2)
+    for point, cl in zip(bonds, core_lap):
+        scale = max(abs(point.laplacian), abs(point.laplacian - cl), 1e-12)
+        if abs(cl) > 0.01 * scale:
+            return True
+    return False
 
 
 def analyze(wfn, progress=None):
@@ -401,4 +442,6 @@ def analyze(wfn, progress=None):
         numbers[point.kind] += 1
         prefix = "NNA" if point.kind == "NCP" else point.kind
         point.name = f"{prefix}{numbers[point.kind]}"
-    return Topology(points, n_nuclei)
+    return Topology(
+        points, n_nuclei, core_laplacian_at_bcp=_core_laplacian_at_bcp(wfn, points)
+    )

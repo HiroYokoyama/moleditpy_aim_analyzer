@@ -247,3 +247,118 @@ def test_li2_non_nuclear_attractor_and_pyrene_cation():
     assert [c.laplacian for c in rcps] == pytest.approx(
         [0.1556886, 0.1556889, 0.1589757, 0.1589764], abs=1e-5
     )
+
+
+def test_newton_convergence_precision_and_self_loop_guard(monkeypatch):
+    """Newton search updates x before breaking (|grad| < 1e-12); _bond_paths rejects self-loops."""
+    from qtaim_analyzer import topology as top_mod
+
+    for name in ("h2o_631gd", "li2"):
+        wfn = load(name)
+        top = analyze(wfn)
+        for point in top.points:
+            assert np.linalg.norm(wfn.gradient(point.position)[1]) < 1e-12
+
+    wfn = load("h2o_631gd")
+    top = analyze(wfn)
+    bond = top.of_kind("BCP")[0]
+    bond.atoms, bond.paths = (), []
+    monkeypatch.setattr(
+        top_mod,
+        "_trace",
+        lambda _w, starts, *_a, **_kw: [(np.array([s]), 0) for s in starts],
+    )
+    top_mod._bond_paths(wfn, top_mod._nuclear_maxima(wfn), [bond], lambda _: None)
+    assert bond.atoms == () and bond.paths == []
+
+
+def test_polar_xh_bcp_within_nucleus_radius_of_shifted_h_max():
+    """A (3,-1) BCP within 0.1 bohr of a shifted H maximum is kept by _merge."""
+    from qtaim_analyzer import topology as top_mod
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    ac, ax, ah, oh = 50.0, 0.35, 2.5, 0.093
+    nc, nx, nh = (2 * ac / np.pi) ** 0.75, (2 * ax / np.pi) ** 0.75, (2 * ah / np.pi) ** 0.75
+    wfn = Wavefunction(
+        ["O", "H"],
+        [[0.0, 0.0, 0.0], [0.0, 0.0, 1.7]],
+        [8.0, 1.0],
+        [0, 0, 1],
+        [1, 1, 1],
+        [ac, ax, ah],
+        [[nc, 0, 0], [0, nx, 0], [0, 0, nh]],
+        [2.0, 7.0 - oh, oh],
+    )
+    nuclear = top_mod._nuclear_maxima(wfn)
+    assert np.linalg.norm(nuclear[1] - wfn.coords[1]) > 0.2
+    found = analyze(wfn)
+    assert found.counts == (2, 1, 0, 0) and found.complete
+    bcp = found.of_kind("BCP")[0]
+    assert bcp.atoms == (0, 1)
+    assert np.linalg.norm(bcp.position - nuclear[1]) < top_mod._NUCLEUS_RADIUS
+
+
+def test_large_core_edf_laplacian_caveat():
+    """Large-core ECP .wfx triggers the EDF Laplacian caveat; small-core does not."""
+    from qtaim_analyzer import project
+
+    large = read_wfn(os.path.join(FOLDER, "gaussian_hi_lanl2dz.wfx"))
+    top_large = analyze(large)
+    assert top_large.core_laplacian_at_bcp is True
+    note = report.edf_laplacian_note(top_large)
+    assert "valence-only G" in note and "|V|/G" in note
+    assert note in report.summary(large, top_large)
+    header = report.csv_header("gaussian_hi_lanl2dz.wfx", note=note)
+    assert note in header
+    packed = project.pack(large, top_large)
+    assert packed["core_laplacian_at_bcp"] is True
+    assert project.unpack(packed)[1].core_laplacian_at_bcp is True
+
+    small = read_wfn(os.path.join(FOLDER, "gaussian_hi_ecp.wfx"))
+    top_small = analyze(small)
+    assert top_small.core_laplacian_at_bcp is False
+    assert report.edf_laplacian_note(top_small) == ""
+
+
+def test_all_ghost_atoms_topology_and_project_guards():
+    """All-ghost-atom wfn does not crash; project rejects bool format; zero lambda2 ellipticity is safe."""
+    import warnings
+
+    from qtaim_analyzer import project
+    from qtaim_analyzer.topology import CriticalPoint
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    alpha = 1.0
+    norm = (2 * alpha / np.pi) ** 0.75
+    wfn = Wavefunction(
+        ["Bq", "Bq"],
+        [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]],
+        [0.0, 0.0],
+        [0],
+        [1],
+        [alpha],
+        [[norm]],
+        [2.0],
+    )
+    top = analyze(wfn)
+    assert top.n_nuclei == 0
+    unpacked_mol, unpacked_top, _ = project.unpack(project.pack(wfn, top))
+    assert unpacked_top.n_nuclei == 0 and unpacked_mol.symbols == ["Bq", "Bq"]
+
+    water = load("h2o_631gd")
+    data = project.pack(water, analyze(water))
+    data["format"] = True
+    with pytest.raises(ValueError):
+        project.unpack(data)
+
+    bcp = CriticalPoint(
+        kind="BCP",
+        position=np.zeros(3),
+        rho=0.1,
+        laplacian=0.0,
+        eigenvalues=np.array([-0.1, 0.0, 0.1]),
+        kinetic=0.05,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        assert np.isnan(bcp.ellipticity)

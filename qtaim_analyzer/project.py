@@ -54,6 +54,8 @@ def pack(wfn, topology, basins=None):
             for p in topology.points
         ],
     }
+    if getattr(topology, "core_laplacian_at_bcp", False):
+        data["core_laplacian_at_bcp"] = True
     if basins is not None:
         shared = basins.delocalization
         data["basins"] = {
@@ -86,16 +88,23 @@ def _version(value):
 def unpack(data):
     """(SavedMolecule, Topology, Basins or None); ValueError if damaged."""
     try:
-        if data["format"] != FORMAT:
-            raise ValueError(f"unknown format {data['format']!r}")
+        fmt = data["format"]
+        if isinstance(fmt, bool) or fmt != FORMAT:
+            raise ValueError(f"unknown format {fmt!r}")
         symbols = [str(s) for s in data["symbols"]]
         coords = _numbers(data["coords"], len(symbols), 3)
         cores = [int(k) for k in data["missing_cores"]]
         if not symbols or any(not 0 <= k < len(symbols) for k in cores):
             raise ValueError("unexpected atoms")
-        n_nuclei = int(data.get("n_nuclei", len(symbols)))  # without the ghost atoms
-        if not 0 < n_nuclei <= len(symbols):
+        raw_n = data.get("n_nuclei", len(symbols))  # without the ghost atoms
+        if isinstance(raw_n, bool):
+            raise TypeError("unexpected atoms")
+        n_nuclei = int(raw_n)
+        if not 0 <= n_nuclei <= len(symbols):
             raise ValueError("unexpected atoms")
+        core_lap = data.get("core_laplacian_at_bcp", False)
+        if not isinstance(core_lap, bool):
+            raise TypeError("unexpected core_laplacian_at_bcp")
         points = []
         for item in data["points"]:
             if item["kind"] not in _KINDS:
@@ -134,6 +143,6 @@ def unpack(data):
         raise ValueError(f"damaged results: {exc}") from exc
     return (
         SavedMolecule(symbols, coords, electrons, cores, everything),
-        Topology(points, n_nuclei, _version(data.get("version"))),
+        Topology(points, n_nuclei, _version(data.get("version")), core_lap),
         basins,
     )

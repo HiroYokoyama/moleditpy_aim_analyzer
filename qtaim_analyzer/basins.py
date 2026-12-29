@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import PLUGIN_VERSION
+from .topology import _nuclear_maxima
 
 _SPACING = 0.15
 _MARGIN = 7.0
@@ -179,34 +180,55 @@ class _Field:
         rows = near[:, None] * self.strides[0] + near * self.strides[1]
         self.offsets = rows.ravel() - 1  # where the 16 runs around a point start
 
+    def _inside(self, points):
+        at = (points - self.low) / self.spacing
+        return at, ((at >= 1.0) & (at < self.shape - 2)).all(axis=1)
+
     def _cells(self, points):
         at = (points - self.low) / self.spacing
-        cell = np.clip(at.astype(np.int64), 1, self.shape - 3)
+        cell = np.clip(np.floor(at).astype(np.int64), 1, self.shape - 3)
         return at - cell, cell @ self.strides
 
     def density(self, points):
-        """The density at the lower corner of the cell of each point."""
-        return self.rho[self._cells(points)[1]]
+        """The density at the lower corner of the cell of each point, or exact outside."""
+        at, inside = self._inside(points)
+        out = np.empty(len(points))
+        if inside.any():
+            cell = np.clip(np.floor(at[inside]).astype(np.int64), 1, self.shape - 3)
+            out[inside] = self.rho[cell @ self.strides]
+        if not inside.all():
+            out[~inside] = self.wfn.density(points[~inside])
+        return out
 
     def direction(self, points):
         """Unit vectors uphill at *points*.
 
         Near the nuclei and other maxima the grid is too coarse for the interpolation,
-        and there the gradient comes from the wavefunction.
+        and outside the grid interior interpolation would extrapolate; there the
+        gradient comes from the wavefunction.
         """
         away = np.linalg.norm(points[:, None] - self.centers[None], axis=2)
         near = (away < self.near).any(axis=1)
+        _, inside = self._inside(points)
+        exact = near | ~inside
         out = np.empty((len(points), 3))
-        if near.any():
-            out[near] = self.wfn.gradient(points[near])[1]
-        if not near.all():
-            out[~near] = self._interpolated(points[~near])
+        if exact.any():
+            out[exact] = self.wfn.gradient(points[exact])[1]
+        if not exact.all():
+            out[~exact] = self._interpolated(points[~exact])
         return out / np.maximum(np.linalg.norm(out, axis=1), 1e-30)[:, None]
 
     def _interpolated(self, points):
-        """The gradient by cubic interpolation."""
-        t, index = self._cells(points)
-        t = t.astype(np.float32)
+        """The gradient by cubic interpolation inside the grid, exact outside."""
+        at, inside = self._inside(points)
+        out = np.empty((len(points), 3))
+        if not inside.all():
+            out[~inside] = self.wfn.gradient(points[~inside])[1]
+        if not inside.any():
+            return out
+        cell = np.clip(np.floor(at[inside]).astype(np.int64), 1, self.shape - 3)
+        t = (at[inside] - cell).astype(np.float32)
+        index = cell @ self.strides
         a, b, c = t + 1, t - 1, t - 2
         w = np.stack(  # Lagrange polynomials for the nodes -1, 0, 1, 2
             [-t * b * c / 6, a * b * c / 2, -a * t * c / 2, a * t * b / 6], axis=2
@@ -214,10 +236,11 @@ class _Field:
         weights = (w[:, 0, :, None] * w[:, 1, None, :]).reshape(len(t), 1, 16)
         runs = self.runs[3 * (index[:, None] + self.offsets)]
         along_z = np.matmul(weights, runs).reshape(len(t), 4, 3)
-        return np.matmul(w[:, 2, None], along_z)[:, 0]
+        out[inside] = np.matmul(w[:, 2, None], along_z)[:, 0]
+        return out
 
 
-def _capture_radii(wfn, centers, unit):
+def _capture_radii(wfn, centers, unit, lacking=None):
     """Radius around each maximum within which the density only falls outward.
 
     A path uphill that enters such a sphere cannot leave it. No sphere reaches another
@@ -226,26 +249,35 @@ def _capture_radii(wfn, centers, unit):
     missing the density first rises to the outermost shell of the file, and the sphere has
     to contain that shell. ValueError if there is no such sphere.
     """
-    lacking = {tuple(wfn.coords[k]) for k in wfn.missing_cores()}
+    if lacking is None:
+        missing_coords = {tuple(wfn.coords[k]) for k in wfn.missing_cores()}
+        lacking = {a for a, c in enumerate(centers) if tuple(c) in missing_coords}
+    else:
+        lacking = set(lacking)
     radii = np.full(len(centers), 0.05)
     for a, center in enumerate(centers):
-        no_core = tuple(center) in lacking
-        trial = (
-            np.arange(0.1, 3.1, 0.1)
-            if no_core
-            else np.concatenate([[0.02, 0.05], np.arange(0.1, 1.6, 0.1)])
-        )
+        no_core = a in lacking
+        others = np.linalg.norm(np.delete(centers, a, axis=0) - center, axis=1)
+        nearest_other = others.min(initial=np.inf)
+        if no_core:
+            trial = np.arange(0.05, 3.05, 0.05)
+            limit = 0.45 * nearest_other
+            if 0.05 < limit < 3.0:
+                trial = np.unique(np.append(trial, limit))
+        else:
+            trial = np.concatenate(
+                [[0.01, 0.02, 0.03, 0.05, 0.075], np.arange(0.1, 1.6, 0.1)]
+            )
         points = center + trial[:, None, None] * unit[None]
         rho, grad = wfn.gradient(points.reshape(-1, 3))
         grad = grad.reshape(points.shape)
         falls = (np.einsum("rni,ni->rn", grad, unit) < 0).all(axis=1)
-        others = np.linalg.norm(np.delete(centers, a, axis=0) - center, axis=1)
-        nearest_other = others.min(initial=np.inf)
         falls &= trial < nearest_other
         if no_core:
             shell = int(np.median(rho.reshape(len(trial), -1), axis=1).argmax())
             falls[:shell] = False
-            if not falls[shell : shell + 4].any():
+            near_shell = (trial >= trial[shell]) & (trial <= trial[shell] + 0.35)
+            if not (falls & near_shell).any():
                 raise ValueError(
                     "The file lacks the core electrons of an atom, and without them the "
                     "density does not fall outward around its nucleus. The atoms cannot "
@@ -257,6 +289,15 @@ def _capture_radii(wfn, centers, unit):
         if falls[first]:
             radii[a] = max(0.9 * trial[last], trial[first])
         radii[a] = min(radii[a], 0.45 * nearest_other)
+        if no_core:
+            _, clamped_grad = wfn.gradient(center + radii[a] * unit)
+            clamped_falls = (np.einsum("ni,ni->n", clamped_grad, unit) < 0).all()
+            if radii[a] < trial[shell] or not clamped_falls:
+                raise ValueError(
+                    "The file lacks the core electrons of an atom, and without them no "
+                    "capture sphere outside its valence shell fits before the nearest "
+                    "neighbour. The atoms cannot be integrated."
+                )
     return radii
 
 
@@ -276,8 +317,8 @@ def _owner(field, points, centers, radii, check, step=_STEP):
             break
         check()
         at = x[active]
-        # The paths bend more sharply near the maxima.
-        nearest = away[~hit].min(axis=1)
+        # The paths bend more sharply near the maxima and capture spheres.
+        nearest = (away[~hit] - radii).min(axis=1)
         length = step * np.clip(nearest / _NEAR[1], 0.08, 1.0)[:, None]
         d1 = field.direction(at)
         middle = at + 0.5 * length * d1
@@ -285,8 +326,9 @@ def _owner(field, points, centers, radii, check, step=_STEP):
         flip = (d1 * d2).sum(axis=1) < 0
         if flip.any():
             avg = d1 + d2
-            avg /= np.maximum(np.linalg.norm(avg, axis=1), 1e-30)[:, None]
-            move = np.where(flip[:, None], 0.25 * length * avg, length * d2)
+            norm = np.linalg.norm(avg, axis=1, keepdims=True)
+            turn = np.where(norm > 1e-4, avg / np.maximum(norm, 1e-30), d1)
+            move = np.where(flip[:, None], 0.25 * length * turn, length * d2)
         else:
             move = length * d2
         x[active] = at + move
@@ -295,6 +337,8 @@ def _owner(field, points, centers, radii, check, step=_STEP):
 
 def _surfaces(field, centers, radii, unit, report, check):
     """For each maximum and ray, the radii at which the ray enters or leaves the basin."""
+    if not len(centers):
+        return []
     text = "Finding the surfaces of the atoms..."
 
     def search(a):
@@ -409,14 +453,35 @@ def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
         if progress is not None:
             progress(text, fraction)
 
-    field = _Field(_Grid(wfn, _SPACING), report, check, maxima)
     n_nuclei, n_orb = len(wfn.coords), len(wfn.occupations)
+    real_nuclei = wfn.charges > 0
     centers = np.vstack([wfn.coords, *(np.reshape(m, (1, 3)) for m in maxima)])
-    real = np.concatenate([wfn.charges > 0, np.ones(len(maxima), dtype=bool)])
+    real = np.concatenate([real_nuclei, np.ones(len(maxima), dtype=bool)])
     where = np.flatnonzero(real)
-    radii = _capture_radii(wfn, centers[where], _directions(128))
     electrons, laplacian = np.zeros(len(centers)), np.zeros(len(centers))
     overlap = np.zeros((len(centers), n_orb, n_orb))
+    nuclear = np.zeros(len(centers))
+    nuclear[:n_nuclei] = wfn.charges
+    cores = wfn.core_coefficients * (np.pi / wfn.core_exponents) ** 1.5
+    np.add.at(nuclear, wfn.core_centers, cores)
+    if not len(where):
+        return Basins(electrons, nuclear - electrons, laplacian, _sharing(wfn, overlap))
+
+    missing = set(wfn.missing_cores())
+    if real_nuclei.any():
+        shifted = _nuclear_maxima(wfn)
+        for row, atom in enumerate(np.flatnonzero(real_nuclei)):
+            if atom not in missing:
+                centers[atom] = shifted[row]
+
+    extra = [
+        centers[a]
+        for a in where
+        if a >= n_nuclei or not np.allclose(centers[a], wfn.coords[a])
+    ]
+    field = _Field(_Grid(wfn, _SPACING), report, check, extra)
+    lacking = {number for number, atom in enumerate(where) if atom in missing}
+    radii = _capture_radii(wfn, centers[where], _directions(128), lacking)
 
     unit = _directions(rays)
     crossings = _surfaces(field, centers[where], radii, unit, report, check)
@@ -445,10 +510,6 @@ def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
             electrons[a] += one
             laplacian[a] += two
             overlap[a] += three
-    nuclear = np.zeros(len(centers))
-    nuclear[:n_nuclei] = wfn.charges
-    cores = wfn.core_coefficients * (np.pi / wfn.core_exponents) ** 1.5
-    np.add.at(nuclear, wfn.core_centers, cores)
     return Basins(electrons, nuclear - electrons, laplacian, _sharing(wfn, overlap))
 
 
