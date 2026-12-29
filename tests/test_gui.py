@@ -1989,3 +1989,32 @@ def test_host_knows_that_bond_orders_are_unknown(context, monkeypatch):
     assert mol.GetIntProp("_xyz_skip_checks") == 1
     assert sum(atom.GetTotalNumHs() for atom in mol.GetAtoms()) == 0
     assert mol.GetRingInfo().NumRings() == 1
+
+
+def test_element_labeled_ghost_atom_is_dummy_and_roundtrips_project():
+    """Element-labeled zero-charge ghost atoms become unbonded dummy atoms while real bonds stay."""
+    from qtaim_analyzer import gui, project
+    from qtaim_analyzer.topology import Topology
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    wfn = Wavefunction(
+        ["O", "H", "H", "C"],
+        [[0.0, 0.0, 0.0], [1.4, 1.1, 0.0], [-1.4, 1.1, 0.0], [0.0, 0.0, 2.0]],
+        [8.0, 1.0, 1.0, 0.0],
+        [0],
+        [1],
+        [1.0],
+        [[1.0]],
+        [2.0],
+    )
+    mol = gui.build_molecule(wfn)
+    assert [a.GetAtomicNum() for a in mol.GetAtoms()] == [8, 1, 1, 0]
+    assert mol.GetNumBonds() == 2
+    assert mol.GetAtomWithIdx(3).GetDegree() == 0
+
+    saved_mol, _, _ = project.unpack(project.pack(wfn, Topology([], 3)))
+    mol_saved = gui.build_molecule(saved_mol)
+    assert [a.GetAtomicNum() for a in mol_saved.GetAtoms()] == [8, 1, 1, 0]
+    assert mol_saved.GetNumBonds() == 2
+    assert mol_saved.GetAtomWithIdx(3).GetDegree() == 0
+    assert gui.same_geometry(mol, mol_saved)

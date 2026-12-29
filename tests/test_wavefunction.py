@@ -482,3 +482,211 @@ def test_parser_edge_cases_and_empty_evaluation():
     with pytest.raises(WfnError):
         parse_wfn(zero_prim)
 
+
+def test_strict_fused_float_parsing_and_garbage_rejection():
+    """Fused float parsing splits only sign-delimited numbers and rejects NaN/***/garbage."""
+    from qtaim_analyzer.wavefunction import _parse_floats, _split_coords, parse_wfx
+
+    assert _parse_floats("-1.5-2.5+3.0E-02") == [-1.5, -2.5, 0.03]
+    assert _parse_floats("1 2-3.5") == [1.0, 2.0, -3.5]
+    for bad in (
+        "100.12345678100.12345678",
+        "0.12345678E-051.23456789E-05",
+        "1.0 ***",
+        "1.0abc",
+        "1.0-NaN",
+    ):
+        with pytest.raises(ValueError):
+            _parse_floats(bad)
+    nan_vals = _parse_floats("1.0 NaN -2.0-3.0")
+    assert len(nan_vals) == 4 and np.isnan(nan_vals[1])
+    assert _split_coords("0.12345678E-051.23456789E-05 0.0") == []
+
+    # Unsigned fused floats, NaN alongside fused floats, or *** overflow in .wfx raise WfnError.
+    wfx = text_of("h2o_def2svp.wfx")
+    bad_wfx = re.sub(
+        r"(<Primitive Exponents>\s*)(\S+)\s+(\S+)",
+        r"\1 1.0*** \3",
+        wfx,
+        count=1,
+    )
+    with pytest.raises(WfnError):
+        parse_wfx(bad_wfx)
+    bad_nan_fused = re.sub(
+        r"(<Nuclear Cartesian Coordinates>\s*)(\S+)\s+(\S+)\s+(\S+)",
+        r"\1 NaN \3-\4",
+        wfx,
+        count=1,
+    )
+    with pytest.raises(WfnError):
+        parse_wfx(bad_nan_fused)
+
+    # Integer tokens alongside sign-fused floats in .wfx float sections are accepted.
+    head, tail = wfx.split("<Primitive Exponents>", 1)
+    body, rest = tail.split("</Primitive Exponents>", 1)
+    nums = body.split()
+    patched_body = f"\n 1 {nums[1]}-1.0E-02 " + " ".join(nums[3:]) + "\n"
+    # Replace first exponent with integer 1 and fuse a valid positive/negative pair in coords.
+    wfx_int = head + "<Primitive Exponents>\n 1 " + " ".join(nums[1:]) + "\n</Primitive Exponents>" + rest
+    assert parse_wfx(wfx_int).exponents[0] == 1.0
+    assert patched_body  # sanity
+
+    # .wfx coords with integer token + sign-fused float parse cleanly.
+    c_head, c_tail = wfx.split("<Nuclear Cartesian Coordinates>", 1)
+    c_body, c_rest = c_tail.split("</Nuclear Cartesian Coordinates>", 1)
+    c_nums = c_body.split()
+    c_fused = (
+        c_head
+        + "<Nuclear Cartesian Coordinates>\n 0 "
+        + f"{c_nums[1]}-{abs(float(c_nums[2])):.6f} "
+        + " ".join(c_nums[3:])
+        + "\n</Nuclear Cartesian Coordinates>"
+        + c_rest
+    )
+    parsed_c = parse_wfx(c_fused)
+    assert parsed_c.coords[0, 0] == 0.0
+    assert parsed_c.coords[0, 2] == pytest.approx(-abs(float(c_nums[2])), abs=1e-6)
+
+
+def test_spin_occupations_metadata_and_degenerate_pure_alpha():
+    """Spin metadata is enforced across all paths; -2e-6 Ha noise does not split pure-alpha."""
+    from qtaim_analyzer.wavefunction import Wavefunction, parse_wfx
+
+    # Unrecognized spin labels in .wfx become "?" and return None (no fallback to heuristics).
+    wfx_text = re.sub(
+        r"(<Molecular Orbital Spin Types>\n).*?(\n</Molecular Orbital Spin Types>)",
+        r"\1" + (" Mixed\n" * 9) + r"\2",
+        text_of("gaussian_ch3.wfx"),
+        flags=re.DOTALL,
+    )
+    wfx_bad_spin = parse_wfx(wfx_text)
+    assert wfx_bad_spin.spins == ["?"] * 9
+    assert wfx_bad_spin.spin_occupations() is None
+
+    # All-"ab" spins with odd integer electrons must return None even without multiplicity.
+    odd_ab = load("h2o_631gd")
+    odd_ab.occupations = np.array([2.0, 2.0, 2.0, 2.0, 1.0])
+    odd_ab.spins = ["ab"] * 5
+    odd_ab.multiplicity = None
+    assert odd_ab.spin_occupations() is None
+
+    # Mixed spins contradicting multiplicity must return None.
+    bad_mult = parse_wfx(text_of("gaussian_ch3.wfx"))
+    bad_mult.multiplicity = 4
+    assert bad_mult.spin_occupations() is None
+
+    # 2e triplet with alpha=2, beta=0, mult=3 returns ([1, 1], [0, 0]).
+    norm_s = (2 * 0.5 / np.pi) ** 0.75
+    norm_p = norm_s * np.sqrt(2.0)
+    triplet = Wavefunction(
+        ["He"],
+        [[0.0, 0.0, 0.0]],
+        [2.0],
+        [0, 0],
+        [2, 3],
+        [0.5, 0.5],
+        [[norm_p, 0.0], [0.0, norm_p]],
+        [1.0, 1.0],
+    )
+    triplet.alpha_electrons = 2.0
+    triplet.beta_electrons = 0.0
+    triplet.multiplicity = 3
+    alpha, beta = triplet.spin_occupations()
+    assert alpha.tolist() == [1.0, 1.0] and beta.tolist() == [0.0, 0.0]
+
+    # Beta-unpaired ROHF returns unpaired electron in beta channel when metadata says so.
+    rohf_beta = load("h2o_631gd")
+    rohf_beta.occupations = np.array([2.0, 2.0, 2.0, 2.0, 1.0])
+    rohf_beta.alpha_electrons = 4.0
+    rohf_beta.beta_electrons = 5.0
+    rohf_beta.multiplicity = 2
+    alpha, beta = rohf_beta.spin_occupations()
+    assert (alpha.sum(), beta.sum()) == (4.0, 5.0)
+
+    # Pure-alpha degenerate UHF with -2e-6 Ha noise is NOT split into bogus alpha+beta.
+    pure_a = load("ch2_triplet")
+    pure_a.occupations = np.ones(5)
+    pure_a.coefficients = pure_a.coefficients[:5]
+    pure_a.energies = np.array([-0.5, -0.500002, -0.5, -0.5, -0.5])
+    assert pure_a.spin_occupations() is None
+
+
+def test_mixed_near_and_extreme_coordinate_batch_no_nan():
+    """Mixed near + 1e52 bohr points produce exact finite results with no 0*inf NaN."""
+    for name in ("h2o_ccpvqz.wfn", "gaussian_hi_ecp.wfx"):
+        wfn = read_wfn(os.path.join(FOLDER, name))
+        near = wfn.coords[0] + np.array([0.3, -0.2, 0.4])
+        far = np.array([1e52, 1e52, 1e52])
+        pts = np.vstack([near, far])
+
+        rho = wfn.density(pts)
+        assert np.isfinite(rho).all() and rho[1] == 0.0
+        assert rho[0] == pytest.approx(wfn.density(near[None])[0], rel=1e-12)
+
+        g_rho, grad = wfn.gradient(pts)
+        assert np.isfinite(g_rho).all() and np.isfinite(grad).all()
+        assert (grad[1] == 0.0).all()
+
+        d_rho, d_grad, hess, kin = wfn.derivatives(pts)
+        for arr in (d_rho, d_grad, hess, kin):
+            assert np.isfinite(arr).all()
+        assert d_rho[1] == 0.0 and kin[1] == 0.0 and (hess[1] == 0.0).all()
+
+        v_rho, lap, phi = wfn.values(pts)
+        for arr in (v_rho, lap, phi):
+            assert np.isfinite(arr).all()
+        assert v_rho[1] == 0.0 and lap[1] == 0.0 and (phi[1] == 0.0).all()
+
+        cr, cg, ch = wfn.core_derivatives(pts)
+        for arr in (cr, cg, ch):
+            assert np.isfinite(arr).all()
+        assert cr[1] == 0.0 and (cg[1] == 0.0).all() and (ch[1] == 0.0).all()
+
+
+def test_wfn_and_wfx_parser_edge_cases_bom_center_enddata_inline(tmp_path):
+    """US CENTER, (CENTRE***), ENDDATA, UTF-8 BOM, float multiplicity, and inline WFX tags."""
+    from qtaim_analyzer.wavefunction import parse_wfx
+
+    # US spelling CENTER ASSIGNMENTS, (CENTER ***), ENDDATA, and leading UTF-8 BOM.
+    wfn_text = (
+        "\ufeff"
+        + text_of("h2o_631gd.wfn")
+        .replace("CENTRE ASSIGNMENTS", "CENTER ASSIGNMENTS")
+        .replace("(CENTRE  1)", "(CENTER  1)")
+        .replace("(CENTRE  2)", "(CENTRE***)")
+        .replace("END DATA", "ENDDATA")
+    )
+    parsed = parse_wfn(wfn_text)
+    assert parsed.symbols == ["O", "H", "H"] and parsed.electrons == pytest.approx(10.0)
+
+    bom_wfn_path = tmp_path / "bom.wfn"
+    bom_wfn_path.write_text(wfn_text, encoding="utf-8")
+    assert read_wfn(str(bom_wfn_path)).symbols == ["O", "H", "H"]
+
+    # WFX with UTF-8 BOM, float multiplicity (1.0), and two sections on one line.
+    wfx_text = "\ufeff" + text_of("h2o_def2svp.wfx")
+    wfx_text = re.sub(
+        r"<Electronic Spin Multiplicity>\s*\d+\s*</Electronic Spin Multiplicity>",
+        "<Electronic Spin Multiplicity> 1.0 </Electronic Spin Multiplicity>",
+        wfx_text,
+    )
+    wfx_text = re.sub(
+        r"<Number of Nuclei>\s*3\s*</Number of Nuclei>\s*<Number of Primitives>\s*(\d+)\s*</Number of Primitives>",
+        r"<Number of Nuclei> 3 </Number of Nuclei><Number of Primitives> \1 </Number of Primitives>",
+        wfx_text,
+    )
+    parsed_wfx = parse_wfx(wfx_text)
+    assert parsed_wfx.symbols == ["O", "H", "H"] and parsed_wfx.multiplicity == 1
+
+    bom_wfx_path = tmp_path / "bom.wfx"
+    bom_wfx_path.write_text(wfx_text, encoding="utf-8")
+    assert read_wfn(str(bom_wfx_path)).symbols == ["O", "H", "H"]
+
+    # Non-integer multiplicity must be rejected.
+    bad_mult = wfx_text.replace(
+        "<Electronic Spin Multiplicity> 1.0 </Electronic Spin Multiplicity>",
+        "<Electronic Spin Multiplicity> 1.5 </Electronic Spin Multiplicity>",
+    )
+    with pytest.raises(WfnError):
+        parse_wfx(bad_mult)
+

@@ -415,3 +415,103 @@ def test_all_ghost_atoms_basins():
     assert len(res.electrons) == 2
     np.testing.assert_allclose(res.electrons, 0.0)
     np.testing.assert_allclose(res.charges, 0.0)
+
+
+def test_non_ecp_atom_without_maximum_gets_no_capture_sphere():
+    """Non-ECP atoms without a local maximum (compressed HeH+, H2+ with NNA) steal 0 electrons."""
+    from qtaim_analyzer.topology import _nuclear_maxima
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    # Compressed HeH+ (STO-3G scaled 0.9x, renormalized): H has no density maximum.
+    heh = load("heh_sto.wfn")
+    heh.coords = heh.coords * 0.9
+    heh.coefficients = heh.coefficients / np.sqrt(heh._orbital_overlap(0, 0))
+    nuc = _nuclear_maxima(heh)
+    rad = basins._capture_radii(heh, nuc, basins._directions(128))
+    assert rad[0] > 0.0 and rad[1] == 0.0
+    res_heh = integrate(heh, rays=300)
+    np.testing.assert_allclose(res_heh.electrons, [2.0, 0.0], atol=2e-3)
+    np.testing.assert_allclose(res_heh.charges, [0.0, 1.0], atol=2e-3)
+    assert np.abs(res_heh.laplacian).max() < 5e-3
+
+    # Symmetric H2+ with a single merged non-degenerate NNA at the midpoint.
+    alpha = 0.45
+    norm = (2 * alpha / np.pi) ** 0.75
+    overlap = np.exp(-0.5 * alpha * 2.0**2)
+    coeff = norm / np.sqrt(2 * (1 + overlap))
+    h2p = Wavefunction(
+        ["H", "H"],
+        [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]],
+        [1.0, 1.0],
+        [0, 1],
+        [1, 1],
+        [alpha, alpha],
+        [[coeff, coeff]],
+        [1.0],
+    )
+    top = analyze(h2p)
+    maxima = [p.position for p in top.of_kind("NCP")]
+    assert len(maxima) == 1
+    centers = np.vstack([_nuclear_maxima(h2p), *maxima])
+    rad_h2p = basins._capture_radii(h2p, centers, basins._directions(128))
+    assert rad_h2p[0] == 0.0 and rad_h2p[1] == 0.0 and rad_h2p[2] > 0.0
+    res_h2p = integrate(h2p, maxima, rays=300)
+    np.testing.assert_allclose(res_h2p.electrons, [0.0, 0.0, 1.0], atol=2e-3)
+    assert np.abs(res_h2p.laplacian).max() < 5e-3
+
+
+def test_ecp_enclosed_by_ligand_shell_basins():
+    """An ECP atom surrounded by ligands (M@C12) picks its own valence shell, not the ligands."""
+    from qtaim_analyzer.topology import _nuclear_maxima
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    a_m = 1.0 / (2.0 * 0.55**2)
+    norm_p = 1.0 / np.sqrt((np.pi / (2 * a_m)) ** 1.5 / (4 * a_m))
+    phi_g = (1 + np.sqrt(5)) / 2
+    ico = np.array(
+        [
+            [0, 1, phi_g], [0, -1, phi_g], [0, 1, -phi_g], [0, -1, -phi_g],
+            [1, phi_g, 0], [-1, phi_g, 0], [1, -phi_g, 0], [-1, -phi_g, 0],
+            [phi_g, 0, 1], [-phi_g, 0, 1], [phi_g, 0, -1], [-phi_g, 0, -1],
+        ],
+        dtype=float,
+    )
+    ico = ico / np.linalg.norm(ico, axis=1, keepdims=True) * 1.9
+    coords = np.vstack([[0.0, 0.0, 0.0], ico])
+    a_c, a_v = 20.0, 1.2
+    nc, nv = (2 * a_c / np.pi) ** 0.75, (2 * a_v / np.pi) ** 0.75
+    centers, types, exponents = [0, 0, 0], [2, 3, 4], [a_m, a_m, a_m]
+    for k in range(1, 13):
+        centers += [k, k]
+        types += [1, 1]
+        exponents += [a_c, a_v]
+    n_prim = len(exponents)
+    coeffs, occ = [], []
+    for m in range(3):
+        row = [0.0] * n_prim
+        row[m] = norm_p
+        coeffs.append(row)
+        occ.append(0.8)
+    for k in range(12):
+        r1 = [0.0] * n_prim
+        r1[3 + 2 * k] = nc
+        r2 = [0.0] * n_prim
+        r2[3 + 2 * k + 1] = nv
+        coeffs += [r1, r2]
+        occ += [2.0, 4.0]
+    wfn = Wavefunction(
+        ["I"] + ["C"] * 12,
+        coords,
+        [7.0] + [6.0] * 12,
+        centers,
+        types,
+        exponents,
+        coeffs,
+        occ,
+    )
+    assert wfn.missing_cores() == [0]
+    rad = basins._capture_radii(wfn, _nuclear_maxima(wfn), basins._directions(128))
+    assert 0.55 <= rad[0] <= 0.45 * 1.9 + 1e-12
+    res = integrate(wfn, rays=120)
+    assert res.electrons.sum() == pytest.approx(wfn.all_electrons, abs=2e-2)
+    assert res.electrons[0] == pytest.approx(2.35, abs=0.1)

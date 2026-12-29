@@ -126,20 +126,44 @@ def build_molecule(wfn):
     mol = Chem.RWMol()
     conformer = Chem.Conformer(len(wfn.symbols))
     table = Chem.GetPeriodicTable()
+    charges = getattr(wfn, "charges", None)
+    real_indices = []
     for index, (symbol, xyz) in enumerate(
         zip(wfn.symbols, wfn.coords * BOHR_TO_ANGSTROM)
     ):
-        try:
-            number = 1 if symbol in ("D", "T") else table.GetAtomicNumber(symbol)
-        except RuntimeError:
-            number = 0  # a ghost atom or an unknown label is shown as a dummy
+        if charges is not None and charges[index] <= 0.0:
+            number = 0  # a ghost atom is shown as a dummy
+        else:
+            try:
+                number = 1 if symbol in ("D", "T") else table.GetAtomicNumber(symbol)
+            except RuntimeError:
+                number = 0  # a ghost atom or an unknown label is shown as a dummy
         atom = Chem.Atom(number)
         atom.SetNoImplicit(True)
         mol.AddAtom(atom)
         conformer.SetAtomPosition(index, Point3D(*map(float, xyz)))
+        if number > 0:
+            real_indices.append(index)
     mol.AddConformer(conformer)
-    if all(atom.GetAtomicNum() for atom in mol.GetAtoms()):
-        rdDetermineBonds.DetermineConnectivity(mol)
+    if len(real_indices) == len(wfn.symbols):
+        if real_indices:
+            rdDetermineBonds.DetermineConnectivity(mol)
+    elif len(real_indices) >= 2:
+        sub = Chem.RWMol()
+        sub_conf = Chem.Conformer(len(real_indices))
+        for sub_idx, orig_idx in enumerate(real_indices):
+            sub_atom = Chem.Atom(mol.GetAtomWithIdx(orig_idx).GetAtomicNum())
+            sub_atom.SetNoImplicit(True)
+            sub.AddAtom(sub_atom)
+            sub_conf.SetAtomPosition(sub_idx, conformer.GetAtomPosition(orig_idx))
+        sub.AddConformer(sub_conf)
+        rdDetermineBonds.DetermineConnectivity(sub)
+        for bond in sub.GetBonds():
+            mol.AddBond(
+                real_indices[bond.GetBeginAtomIdx()],
+                real_indices[bond.GetEndAtomIdx()],
+                bond.GetBondType(),
+            )
     result = mol.GetMol()
     result.UpdatePropertyCache(strict=False)
     Chem.FastFindRings(result)
@@ -813,6 +837,8 @@ class AimDialog(QDialog):
 
     def export_csv(self):
         """Write the table that is shown."""
+        if self.wfn is None or self.topology is None:
+            return
         table = self.tabs.currentWidget()
         if table is self.table:
             name, text = "qtaim", report.to_csv(self.wfn, self.topology)

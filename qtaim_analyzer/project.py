@@ -23,6 +23,7 @@ class SavedMolecule:
     electrons: float
     cores: list = field(default_factory=list)
     all_electrons: float = 0.0
+    charges: np.ndarray | None = None
 
     def missing_cores(self):
         return self.cores
@@ -54,6 +55,9 @@ def pack(wfn, topology, basins=None):
             for p in topology.points
         ],
     }
+    charges = getattr(wfn, "charges", None)
+    if charges is not None:
+        data["charges"] = np.round(charges, 8).tolist()
     if getattr(topology, "core_laplacian_at_bcp", False):
         data["core_laplacian_at_bcp"] = True
     if basins is not None:
@@ -93,6 +97,8 @@ def unpack(data):
             raise ValueError(f"unknown format {fmt!r}")
         symbols = [str(s) for s in data["symbols"]]
         coords = _numbers(data["coords"], len(symbols), 3)
+        raw_charges = data.get("charges")
+        charges = None if raw_charges is None else _numbers(raw_charges, len(symbols))
         cores = [int(k) for k in data["missing_cores"]]
         if not symbols or any(not 0 <= k < len(symbols) for k in cores):
             raise ValueError("unexpected atoms")
@@ -142,7 +148,7 @@ def unpack(data):
     except (KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError(f"damaged results: {exc}") from exc
     return (
-        SavedMolecule(symbols, coords, electrons, cores, everything),
+        SavedMolecule(symbols, coords, electrons, cores, everything, charges),
         Topology(points, n_nuclei, _version(data.get("version")), core_lap),
         basins,
     )

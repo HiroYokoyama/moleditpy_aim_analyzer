@@ -207,13 +207,21 @@ def _ecp_radii(wfn):
         grad = grad.reshape(points.shape)
         falls = (np.einsum("rni,ni->rn", grad, unit) < 0).all(axis=1)
         others = np.linalg.norm(np.delete(coords, row, axis=0) - center, axis=1)
-        falls &= trial < others.min(initial=np.inf)
-        shell = int(np.median(rho.reshape(len(trial), -1), axis=1).argmax())
+        nearest_other = others.min(initial=np.inf)
+        falls &= trial < nearest_other
+        med = np.median(rho.reshape(len(trial), -1), axis=1)
+        in_atom = trial < 0.5 * nearest_other
+        if not in_atom.any():
+            in_atom = trial < nearest_other
+        shell = int(np.where(in_atom, med, -np.inf).argmax())
         falls[:shell] = False
         if falls[shell : shell + 5].any():
             first = shell + int(falls[shell:].argmax())
-            radius = max(_NUCLEUS_RADIUS, float(trial[first]))
-            exclude[row] = capture[row] = radius
+            exclude[row] = max(_NUCLEUS_RADIUS, float(trial[first]))
+            cap_idx = (
+                first + 1 if first + 1 < len(trial) and falls[first + 1] else first
+            )
+            capture[row] = max(_NUCLEUS_RADIUS, float(trial[cap_idx]))
         else:
             exclude[row] = max(_NUCLEUS_RADIUS, 1.05 * float(trial[shell]))
     return exclude, capture
@@ -324,22 +332,33 @@ def _trace(
         grad = wfn.gradient(at)[1]
         return grad / np.maximum(np.linalg.norm(grad, axis=1), 1e-30)[:, None]
 
+    def distances(at):
+        return np.minimum(
+            np.linalg.norm(at[:, None] - attractors[None], axis=2),
+            np.linalg.norm(at[:, None] - ends_at[None], axis=2),
+        )
+
+    prev_dist = distances(x)
+    step_floor = (
+        1e-4 if capture is None else np.where(capture[None, :] > 0, 2e-3, 1e-4)
+    )
     for _ in range(limit):
         advance(1 - len(active) / len(x))
         if not len(active):
             break
         at = x[active]
+        prev = prev_dist[active]
+        gap = prev if capture is None else np.maximum(0.0, prev - capture[None, :])
+        h = np.minimum(step, np.maximum(0.25 * gap, step_floor).min(axis=1))[:, None]
         k1 = direction(at)
-        k2 = direction(at + 0.5 * step * k1)
-        k3 = direction(at + 0.5 * step * k2)
-        k4 = direction(at + step * k3)
-        at = at + step / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+        k2 = direction(at + 0.5 * h * k1)
+        k3 = direction(at + 0.5 * h * k2)
+        k4 = direction(at + h * k3)
+        at = at + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
         x[active] = at
-        dist = np.minimum(
-            np.linalg.norm(at[:, None] - attractors[None], axis=2),
-            np.linalg.norm(at[:, None] - ends_at[None], axis=2),
-        )
-        inside = dist < reach[None, :]
+        dist = distances(at)
+        prev_dist[active] = dist
+        inside = (dist < reach[None, :]) & (dist < prev)
         hit = inside.any(axis=1)
         for row, index in enumerate(active):
             paths[index].append(at[row].copy())
@@ -366,7 +385,17 @@ def _bond_paths(wfn, nuclear, points, advance, capture=None):
     radii = (
         None if capture is None else np.concatenate([capture, np.zeros(len(maxima))])
     )
-    starts = [b.position + s * 0.02 * b.axis for b in bonds for s in (-1, 1)]
+    starts = []
+    for b in bonds:
+        dist = np.minimum(
+            np.linalg.norm(b.position - attractors, axis=1),
+            np.linalg.norm(b.position - ends_at, axis=1),
+        )
+        if radii is not None:
+            dist = np.maximum(0.0, dist - radii)
+        offset = max(1e-5, min(0.02, 0.25 * float(dist.min())))
+        for s in (-1, 1):
+            starts.append(b.position + s * offset * b.axis)
     traced = _trace(wfn, starts, attractors, ends_at, advance, radii)
     for bond, first, second in zip(bonds, traced[::2], traced[1::2]):
         halves = [
