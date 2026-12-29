@@ -811,14 +811,20 @@ class MapWindow(QDialog):
         self.owner.context.show_status_message(f"Wrote {path}")
 
     def export_csv(self):
+        if self.section is None:
+            return
+        content = report.csv_header(self.owner.path) + section.to_csv(self.section)
+
         def write(path):
             with open(path, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(report.csv_header(self.owner.path))
-                handle.write(section.to_csv(self.section))
+                handle.write(content)
 
         self._save("Export Map", ".csv", "CSV files (*.csv)", write)
 
     def save_image(self):
+        if self.section is None:
+            return
+
         def write(path):
             key = {".png": "Software", ".svg": "Creator", ".pdf": "Creator"}.get(
                 os.path.splitext(path)[1].lower()

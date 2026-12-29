@@ -254,27 +254,36 @@ def _capture_radii(wfn, centers, unit, lacking=None):
         lacking = {a for a, c in enumerate(centers) if tuple(c) in missing_coords}
     else:
         lacking = set(lacking)
-    radii = np.full(len(centers), 0.05)
+    radii = np.zeros(len(centers))
     for a, center in enumerate(centers):
         no_core = a in lacking
         others = np.linalg.norm(np.delete(centers, a, axis=0) - center, axis=1)
         nearest_other = others.min(initial=np.inf)
+        limit = 0.45 * nearest_other
         if no_core:
             trial = np.arange(0.05, 3.05, 0.05)
-            limit = 0.45 * nearest_other
             if 0.05 < limit < 3.0:
                 trial = np.unique(np.append(trial, limit))
         else:
             trial = np.concatenate(
-                [[0.01, 0.02, 0.03, 0.05, 0.075], np.arange(0.1, 1.6, 0.1)]
+                [
+                    [0.002, 0.005, 0.01, 0.02, 0.03, 0.05, 0.075],
+                    np.arange(0.1, 1.6, 0.1),
+                ]
             )
+            if 0.002 < limit < 1.5:
+                trial = np.unique(np.append(trial, limit))
         points = center + trial[:, None, None] * unit[None]
         rho, grad = wfn.gradient(points.reshape(-1, 3))
         grad = grad.reshape(points.shape)
         falls = (np.einsum("rni,ni->rn", grad, unit) < 0).all(axis=1)
-        falls &= trial < nearest_other
         if no_core:
-            shell = int(np.median(rho.reshape(len(trial), -1), axis=1).argmax())
+            falls &= trial < nearest_other
+            med = np.median(rho.reshape(len(trial), -1), axis=1)
+            in_atom = trial < 0.5 * nearest_other
+            if not in_atom.any():
+                in_atom = trial < nearest_other
+            shell = int(np.where(in_atom, med, -np.inf).argmax())
             falls[:shell] = False
             near_shell = (trial >= trial[shell]) & (trial <= trial[shell] + 0.35)
             if not (falls & near_shell).any():
@@ -283,21 +292,23 @@ def _capture_radii(wfn, centers, unit, lacking=None):
                     "density does not fall outward around its nucleus. The atoms cannot "
                     "be integrated."
                 )
+        else:
+            falls &= trial <= limit
         first = int(falls.argmax())
         rises = np.flatnonzero(~falls[first:])
         last = first + (rises[0] if len(rises) else len(falls) - first) - 1
         if falls[first]:
-            radii[a] = max(0.9 * trial[last], trial[first])
-        radii[a] = min(radii[a], 0.45 * nearest_other)
-        if no_core:
-            _, clamped_grad = wfn.gradient(center + radii[a] * unit)
+            radius = min(max(0.9 * trial[last], trial[first]), limit)
+            _, clamped_grad = wfn.gradient(center + radius * unit)
             clamped_falls = (np.einsum("ni,ni->n", clamped_grad, unit) < 0).all()
-            if radii[a] < trial[shell] or not clamped_falls:
-                raise ValueError(
-                    "The file lacks the core electrons of an atom, and without them no "
-                    "capture sphere outside its valence shell fits before the nearest "
-                    "neighbour. The atoms cannot be integrated."
-                )
+            if clamped_falls:
+                radii[a] = radius
+        if no_core and radii[a] < trial[shell]:
+            raise ValueError(
+                "The file lacks the core electrons of an atom, and without them no "
+                "capture sphere outside its valence shell fits before the nearest "
+                "neighbour. The atoms cannot be integrated."
+            )
     return radii
 
 
@@ -343,6 +354,10 @@ def _surfaces(field, centers, radii, unit, report, check):
 
     def search(a):
         """Rays, two radii between which the owner changes, and whether the first is a's."""
+        if radii[a] <= 0:
+            empty_i = np.zeros(0, dtype=int)
+            empty_f = np.zeros(0, dtype=float)
+            return empty_i, empty_i, empty_f, empty_f, np.zeros(0, dtype=bool)
         trial = np.concatenate(
             [np.arange(radii[a], 4.0, 0.25), np.arange(4.0, _REACH + 0.1, 0.5)]
         )
@@ -488,6 +503,8 @@ def integrate(wfn, maxima=(), rays=_RAYS, order=12, progress=None):
     for number, a in enumerate(where):
         text = f"Integrating basin {number + 1} of {len(where)}..."
         report(text, number / len(where))
+        if radii[number] <= 0:
+            continue
         r, weight, ray = _ray_nodes(crossings[number], order)
         points = centers[a] + r[:, None] * unit[ray]
         weight = weight * 4 * np.pi / rays

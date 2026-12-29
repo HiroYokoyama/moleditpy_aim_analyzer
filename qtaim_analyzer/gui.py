@@ -126,13 +126,17 @@ def build_molecule(wfn):
     mol = Chem.RWMol()
     conformer = Chem.Conformer(len(wfn.symbols))
     table = Chem.GetPeriodicTable()
+    charges = getattr(wfn, "charges", None)
     for index, (symbol, xyz) in enumerate(
         zip(wfn.symbols, wfn.coords * BOHR_TO_ANGSTROM)
     ):
-        try:
-            number = 1 if symbol in ("D", "T") else table.GetAtomicNumber(symbol)
-        except RuntimeError:
-            number = 0  # a ghost atom or an unknown label is shown as a dummy
+        if charges is not None and charges[index] <= 0.0:
+            number = 0  # a ghost atom is shown as a dummy
+        else:
+            try:
+                number = 1 if symbol in ("D", "T") else table.GetAtomicNumber(symbol)
+            except RuntimeError:
+                number = 0  # a ghost atom or an unknown label is shown as a dummy
         atom = Chem.Atom(number)
         atom.SetNoImplicit(True)
         mol.AddAtom(atom)
@@ -813,6 +817,8 @@ class AimDialog(QDialog):
 
     def export_csv(self):
         """Write the table that is shown."""
+        if self.wfn is None or self.topology is None:
+            return
         table = self.tabs.currentWidget()
         if table is self.table:
             name, text = "qtaim", report.to_csv(self.wfn, self.topology)

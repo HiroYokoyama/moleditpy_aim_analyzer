@@ -362,3 +362,94 @@ def test_all_ghost_atoms_topology_and_project_guards():
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         assert np.isnan(bcp.ellipticity)
+
+
+def test_ecp_enclosed_by_ligand_shell_topology():
+    """An ECP atom inside a ligand cage (M@C12) keeps all 12 M-C BCPs and bond paths."""
+    from qtaim_analyzer import topology as top_mod
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    a_m = 1.0 / (2.0 * 0.55**2)
+    norm_p = 1.0 / np.sqrt((np.pi / (2 * a_m)) ** 1.5 / (4 * a_m))
+    phi_g = (1 + np.sqrt(5)) / 2
+    ico = np.array(
+        [
+            [0, 1, phi_g], [0, -1, phi_g], [0, 1, -phi_g], [0, -1, -phi_g],
+            [1, phi_g, 0], [-1, phi_g, 0], [1, -phi_g, 0], [-1, -phi_g, 0],
+            [phi_g, 0, 1], [-phi_g, 0, 1], [phi_g, 0, -1], [-phi_g, 0, -1],
+        ],
+        dtype=float,
+    )
+    ico = ico / np.linalg.norm(ico, axis=1, keepdims=True) * 1.9
+    coords = np.vstack([[0.0, 0.0, 0.0], ico])
+    a_c, a_v = 20.0, 1.2
+    nc, nv = (2 * a_c / np.pi) ** 0.75, (2 * a_v / np.pi) ** 0.75
+    centers, types, exponents = [0, 0, 0], [2, 3, 4], [a_m, a_m, a_m]
+    for k in range(1, 13):
+        centers += [k, k]
+        types += [1, 1]
+        exponents += [a_c, a_v]
+    n_prim = len(exponents)
+    coeffs, occ = [], []
+    for m in range(3):
+        row = [0.0] * n_prim
+        row[m] = norm_p
+        coeffs.append(row)
+        occ.append(0.8)
+    for k in range(12):
+        r1 = [0.0] * n_prim
+        r1[3 + 2 * k] = nc
+        r2 = [0.0] * n_prim
+        r2[3 + 2 * k + 1] = nv
+        coeffs += [r1, r2]
+        occ += [2.0, 4.0]
+    wfn = Wavefunction(
+        ["I"] + ["C"] * 12,
+        coords,
+        [7.0] + [6.0] * 12,
+        centers,
+        types,
+        exponents,
+        coeffs,
+        occ,
+    )
+    exclude, capture = top_mod._ecp_radii(wfn)
+    assert 0.55 <= exclude[0] < 0.90 and 0.55 <= capture[0] < 0.90
+    top = analyze(wfn)
+    assert top.complete
+    mc_bcps = [b for b in top.of_kind("BCP") if 0 in b.atoms]
+    assert {b.atoms for b in mc_bcps} == {(0, k) for k in range(1, 13)}
+    for b in mc_bcps:
+        assert b.path_length == pytest.approx(1.9, abs=1e-4)
+
+
+@pytest.mark.parametrize("oh", [0.09250, 0.09220, 0.09215])
+def test_bond_path_close_to_shifted_h_max_no_overshoot_or_drop(oh):
+    """BCPs within <0.04 bohr of a shifted H maximum keep exact bond atoms and path_length."""
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    ac, ax, ah = 50.0, 0.35, 2.5
+    nc, nx, nh = (
+        (2 * ac / np.pi) ** 0.75,
+        (2 * ax / np.pi) ** 0.75,
+        (2 * ah / np.pi) ** 0.75,
+    )
+    wfn = Wavefunction(
+        ["O", "H"],
+        [[0.0, 0.0, 0.0], [0.0, 0.0, 1.7]],
+        [8.0, 1.0],
+        [0, 0, 1],
+        [1, 1, 1],
+        [ac, ax, ah],
+        [[nc, 0, 0], [0, nx, 0], [0, 0, nh]],
+        [2.0, 7.0 - oh, oh],
+    )
+    top = analyze(wfn)
+    assert top.counts == (2, 1, 0, 0) and top.complete
+    bcp = top.of_kind("BCP")[0]
+    assert bcp.atoms == (0, 1)
+    assert bcp.path_length == pytest.approx(1.7, abs=1e-5)
+    # Neither half-path backtracks along z.
+    o_half, h_half = bcp.paths
+    assert (np.diff(o_half[:, 2]) <= 1e-12).all()
+    assert (np.diff(h_half[:, 2]) >= -1e-12).all()
