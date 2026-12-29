@@ -146,6 +146,19 @@ def build_molecule(wfn):
     return result
 
 
+def share_molecule(context, mol):
+    """Make *mol*, whose bonds come from the distances alone, the host's molecule.
+
+    MoleditPy then offers no 3D optimization and takes the properties from the atoms,
+    as for an XYZ file read without bond orders.
+    """
+    mol.SetIntProp("_xyz_skip_checks", 1)
+    host = context.get_main_window()
+    if host is not None:
+        host.is_xyz_derived = True
+    context.current_molecule = mol
+
+
 def same_atoms(first, second):
     """Whether two molecules consist of the same elements in the same order."""
     return [a.GetAtomicNum() for a in first.GetAtoms()] == [
@@ -568,7 +581,7 @@ class AimDialog(QDialog):
         shown = present
         if shown is None:
             shown = Chem.Mol(self._molecule)
-            self.context.current_molecule = shown
+            share_molecule(self.context, shown)
         else:
             self.context.draw_molecule_3d(shown)
         self.note_molecule_actors()

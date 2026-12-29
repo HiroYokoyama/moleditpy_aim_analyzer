@@ -1975,3 +1975,17 @@ def test_deuterium_tritium_free_side_close_map_and_runtime_error_guards(
         text=True,
     )
     assert out.strip() == "PySide6"
+
+
+def test_host_knows_that_bond_orders_are_unknown(context, monkeypatch):
+    """Bonds come from the distances: the host must not offer to optimize them."""
+    context.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()
+    window = context.windows[plugin.WINDOW_ID]
+    host = MagicMock(is_xyz_derived=False)
+    monkeypatch.setattr(context, "get_main_window", lambda: host)
+    window.load_file(os.path.join(FOLDER, "benzene.wfn"))
+    assert host.is_xyz_derived is True
+    mol = context.current_molecule
+    assert mol.GetIntProp("_xyz_skip_checks") == 1
+    assert sum(atom.GetTotalNumHs() for atom in mol.GetAtoms()) == 0
+    assert mol.GetRingInfo().NumRings() == 1
