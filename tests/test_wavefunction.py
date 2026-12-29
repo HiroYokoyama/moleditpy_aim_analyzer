@@ -690,3 +690,37 @@ def test_wfn_and_wfx_parser_edge_cases_bom_center_enddata_inline(tmp_path):
     with pytest.raises(WfnError):
         parse_wfx(bad_mult)
 
+
+def test_capital_label_of_an_ecp_atom_from_gamess():
+    """GAMESS, BiH3, RHF/SBKJC: "BI" with charge 5 is bismuth, not boron."""
+    wfn = load("gamess_bih3_sbkjc")
+    assert wfn.symbols == ["Bi", "H", "H", "H"]
+    assert wfn.charges.tolist() == [5.0, 1.0, 1.0, 1.0]
+    assert wfn.missing_cores() == [0]
+
+
+@pytest.mark.parametrize(
+    "label, charge, symbol",
+    [
+        ("CR", 6, "Cr"),
+        ("OS", 8, "Os"),
+        ("SE", 16, "Se"),
+        ("I ", 7, "I"),
+        ("CD", 6, "C"),
+        ("CA", 6, "C"),
+    ],
+)
+def test_two_letter_labels_without_core_electrons(label, charge, symbol):
+    text = text_of("gamess_bih3_sbkjc.wfn")
+    text = text.replace("  BI ", f"  {label} ").replace("CHARGE =  5.0", f"CHARGE = {charge:4.1f}")
+    assert parse_wfn(text).symbols[0] == symbol
+
+
+@pytest.mark.parametrize(
+    "name, old, new, symbol",
+    [("h2o_631gd.wfn", "  O 1", "  OS1", "O"), ("benzene.wfn", "  C 1", "  CR1", "C")],
+)
+def test_two_letter_labels_of_all_electron_atoms(name, old, new, symbol):
+    text = text_of(name)
+    assert old in text
+    assert parse_wfn(text.replace(old, new, 1)).symbols[0] == symbol
