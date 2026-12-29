@@ -251,8 +251,8 @@ eight that brings the plane closest to the point; for ring and cage points all t
 this way.
 
 The map covers the chosen atoms and all others within 1 bohr of the plane, plus the margin.
-`section.axes` spaces the grid points equally in both directions, or by the number given for the
-shorter side.
+`section.axes` ends both sides exactly at these limits. The points of the shorter side are as many as
+given for it, or as many as it takes to be no farther apart than those of the longer side.
 `section.compute` evaluates ρ and ∇²ρ at every grid point with the formulas of section 3; nothing
 is interpolated in the CSV file. The colored areas and lines are drawn between the grid points by
 matplotlib, in the figure and in the picture that the 3D view shows on the plane.

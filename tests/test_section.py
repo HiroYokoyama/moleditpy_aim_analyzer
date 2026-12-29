@@ -109,7 +109,8 @@ def test_grid_points_of_both_sides():
     first = section.axes(wfn.coords, plane, (0, 1, 2), 2.0, 60)
     k = int(len(first[0]) > len(first[1]))  # the shorter side
     assert len(first[1 - k]) == 60 and len(first[k]) < 60
-    assert np.allclose(np.diff(first[0])[0], np.diff(first[1])[0])
+    fine, coarse = np.diff(first[k])[0], np.diff(first[1 - k])[0]
+    assert coarse * (1 - 1 / (len(first[k]) - 1)) < fine <= coarse * (1 + 1e-9)
     done = section.compute(wfn, plane, (0, 1, 2), 2.0, 60, short=25)
     sides = (done.a1, done.a2)
     assert len(sides[k]) == 25 and np.array_equal(sides[1 - k], first[1 - k])
@@ -157,3 +158,20 @@ def test_limits_of_the_map():
     assert np.isclose(a2[0], whole[1][0]) and max(len(a1), len(a2)) == 50
     with pytest.raises(ValueError):
         section.axes(wfn.coords, plane, (0, 1, 2), 2.0, 50, window=(1, -1, None, None))
+
+
+def test_map_ends_at_the_chosen_limits():
+    """The shorter side must not reach past its range by part of a grid step."""
+    wfn = load("water_dimer.wfn")
+    plane = section.plane_through(*wfn.coords[:3])
+    for window in ((-1.0, 7.0, -0.2, 0.3), (-0.2, 0.3, -1.0, 7.0), (None,) * 4):
+        done = section.compute(wfn, plane, (0, 1, 2), 2.0, 40, window=window)
+        low, high = section.automatic_limits(wfn.coords, plane, (0, 1, 2), 2.0)
+        wanted = [low[0], high[0], low[1], high[1]]
+        wanted = [a if x is None else x for a, x in zip(wanted, window)]
+        found = [done.a1[0], done.a1[-1], done.a2[0], done.a2[-1]]
+        assert np.allclose(found, wanted, rtol=0, atol=1e-9)
+        steps = [np.diff(a).max() for a in (done.a1, done.a2)]
+        longer = max(wanted[1] - wanted[0], wanted[3] - wanted[2])
+        assert np.isclose(max(steps), longer / 39)  # nowhere coarser than asked for
+        assert max(len(done.a1), len(done.a2)) == 40
