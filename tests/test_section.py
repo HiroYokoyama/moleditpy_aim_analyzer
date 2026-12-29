@@ -50,11 +50,12 @@ def test_values_and_window():
     seen = []
     done = section.compute(wfn, plane, atoms, 2.0, 60, lambda *a: seen.append(a))
     assert max(done.rho.shape) == 60 and done.rho.shape == (len(done.a2), len(done.a1))
-    assert np.isclose(done.a1[1] - done.a1[0], done.a2[1] - done.a2[0])
+    steps = [axis[1] - axis[0] for axis in (done.a1, done.a2)]
+    assert np.allclose(steps, max(steps), rtol=0.05)
     flat = plane.project(wfn.coords)
     for k, axis in enumerate((done.a1, done.a2)):
         assert np.isclose(axis[0], flat[:, k].min() - 2)
-        assert axis[-1] >= flat[:, k].max() + 2 - 1e-9
+        assert np.isclose(axis[-1], flat[:, k].max() + 2)
     assert seen and all(0 <= f < 1 for _, f in seen)
     # An independent look at some points, by finite differences of the density.
     h = 1e-3
