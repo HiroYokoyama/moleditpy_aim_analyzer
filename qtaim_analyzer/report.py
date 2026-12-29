@@ -93,7 +93,7 @@ def calculated_with(topology, basins=None):
     )
 
 
-def csv_header(path, version=PLUGIN_VERSION):
+def csv_header(path, version=PLUGIN_VERSION, note=""):
     """Comment lines above a table: this version, the file and who calculated it.
 
     Results from a project may come from another *version*, empty if it is unknown.
@@ -101,6 +101,8 @@ def csv_header(path, version=PLUGIN_VERSION):
     lines = [stamp(), "Source: " + " ".join(os.path.basename(path).split())]
     if version != PLUGIN_VERSION:
         lines.append(f"Calculated with {_named(version)}")
+    if note:
+        lines.append(note)
     return "".join(f"# {line}\n" for line in lines)
 
 
@@ -164,14 +166,27 @@ def to_csv(wfn, topology):
     return out.getvalue()
 
 
+def edf_laplacian_note(topology):
+    """Caveat when EDF core density contributes significantly to ∇²ρ at a BCP."""
+    if not getattr(topology, "core_laplacian_at_bcp", False):
+        return ""
+    return (
+        "Note: EDF core density contributes significantly to ∇²ρ at one or more BCPs; "
+        "V, H, and |V|/G combine total Laplacian with valence-only G."
+    )
+
+
 def summary(wfn, topology):
     """Counts of the critical points and whether they satisfy Poincare-Hopf."""
     n, b, r, c = topology.counts
     text = f"{n} nuclear, {b} bond, {r} ring, {c} cage critical points. "
     if topology.complete:
-        return text + "Poincaré–Hopf: n − b + r − c = 1, consistent."
-    return text + (
-        f"Poincaré–Hopf: n − b + r − c = {topology.euler}, not 1: "
-        "critical points are missing, or lie where ρ is below 10⁻⁶ (between distant "
-        "molecules, inside large rings)."
-    )
+        text += "Poincaré–Hopf: n − b + r − c = 1, consistent."
+    else:
+        text += (
+            f"Poincaré–Hopf: n − b + r − c = {topology.euler}, not 1: "
+            "critical points are missing, or lie where ρ is below 10⁻⁶ (between distant "
+            "molecules, inside large rings)."
+        )
+    note = edf_laplacian_note(topology)
+    return f"{text}\n{note}" if note else text

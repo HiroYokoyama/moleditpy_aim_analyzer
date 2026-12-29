@@ -130,7 +130,7 @@ def build_molecule(wfn):
         zip(wfn.symbols, wfn.coords * BOHR_TO_ANGSTROM)
     ):
         try:
-            number = table.GetAtomicNumber(symbol)
+            number = 1 if symbol in ("D", "T") else table.GetAtomicNumber(symbol)
         except RuntimeError:
             number = 0  # a ghost atom or an unknown label is shown as a dummy
         atom = Chem.Atom(number)
@@ -804,6 +804,7 @@ class AimDialog(QDialog):
         if table is self.table:
             name, text = "qtaim", report.to_csv(self.wfn, self.topology)
             version = self.topology.version
+            note = report.edf_laplacian_note(self.topology)
         elif self.basins is None:
             QMessageBox.information(
                 self,
@@ -814,12 +815,14 @@ class AimDialog(QDialog):
         elif table is self.atom_table:
             rows = report.atom_rows(self.wfn, self.basins)
             name, text = "atoms", report.table_csv(report.ATOM_COLUMNS, rows)
+            note = ""
         else:
             rows = report.pair_rows(self.wfn, self.topology, self.basins)
             name, text = "shared", report.table_csv(report.PAIR_COLUMNS, rows)
+            note = ""
         if table is not self.table:
             version = self.basins.version
-        text = report.csv_header(self.path, version) + text
+        text = report.csv_header(self.path, version, note=note) + text
         title = "Export " + self.tabs.tabText(self.tabs.currentIndex())
         start = f"{os.path.splitext(self.path)[0]}_{name}.csv"
         path, _ = QFileDialog.getSaveFileName(self, title, start, "CSV files (*.csv)")
@@ -851,7 +854,11 @@ class AimDialog(QDialog):
         """End the map, which belongs to the molecule that is about to go."""
         if self.map_window is not None:
             self._close_progress()  # it may be a child of the map window
-            self.map_window.close()
+            self.map_window.in_3d.blockSignals(True)
+            try:
+                self.map_window.close()
+            finally:
+                self.map_window.in_3d.blockSignals(False)
             discard(self.map_window)
             self.map_window = None
 

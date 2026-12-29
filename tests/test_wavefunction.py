@@ -377,3 +377,108 @@ def test_real_orca_100_plus_orbitals():
     assert wfn.electrons == pytest.approx(105.0)
     alpha, beta = wfn.spin_occupations()
     assert (alpha.sum(), beta.sum()) == (pytest.approx(53.0), pytest.approx(52.0))
+
+
+def test_symbol_pdb_labels_and_full_element_names():
+    from qtaim_analyzer.wavefunction import _symbol
+
+    assert _symbol("CA1", 6.0) == "C"
+    assert _symbol("CD1", 6.0) == "C"
+    assert _symbol("CE1", 6.0) == "C"
+    assert _symbol("CO1", 6.0) == "C"
+    assert _symbol("ND1", 7.0) == "N"
+    assert _symbol("NE1", 7.0) == "N"
+    assert _symbol("NH1", 7.0) == "N"
+    assert _symbol("OG1", 8.0) == "O"
+    assert _symbol("SG1", 16.0) == "S"
+    assert _symbol("CA1", 20.0) == "Ca"
+    assert _symbol("Os1", 8.0) == "Os"
+    assert _symbol("I1", 7.0) == "I"
+    assert _symbol("GADOLINIUM", 64.0) == "Gd"
+    assert _symbol("NEODYMIUM", 60.0) == "Nd"
+    assert _symbol("SAMARIUM", 62.0) == "Sm"
+    assert _symbol("RADON", 86.0) == "Rn"
+    assert _symbol("PLUTONIUM", 94.0) == "Pu"
+    assert _symbol("CURIUM", 96.0) == "Cm"
+    assert _symbol("CALIFORNIUM", 98.0) == "Cf"
+
+
+def test_parser_edge_cases_and_empty_evaluation():
+    from qtaim_analyzer.wavefunction import _atom_values, _integers, parse_wfx
+
+    assert _integers(["CENTRE ASSIGNMENTS 100101102"], 3, 102).tolist() == [100, 101, 102]
+    assert _atom_values("  100.12345678100.12345678 -0.89000000  1.0") == [
+        100.12345678,
+        100.12345678,
+        -0.89,
+        1.0,
+    ]
+    assert _atom_values("  1.E-05  0.0  0.0  CHARGE = 1.E+00") == [1e-5, 0.0, 0.0, 1.0]
+    assert _atom_values("  0.  1.  2.  CHARGE = 8.") == [0.0, 1.0, 2.0, 8.0]
+
+    wfn = load("h2o_631gd")
+    empty = np.zeros((0, 3))
+    assert wfn.density(empty).shape == (0,)
+    rho, grad = wfn.gradient(empty)
+    assert rho.shape == (0,) and grad.shape == (0, 3)
+    rho, grad, hess, kin = wfn.derivatives(empty)
+    assert (rho.shape, grad.shape, hess.shape, kin.shape) == (
+        (0,),
+        (0, 3),
+        (0, 3, 3),
+        (0,),
+    )
+    rho, lap, phi = wfn.values(empty)
+    assert (rho.shape, lap.shape, phi.shape) == (
+        (0,),
+        (0,),
+        (0, len(wfn.occupations)),
+    )
+    cr, cg, ch = wfn.core_derivatives(empty)
+    assert (cr.shape, cg.shape, ch.shape) == ((0,), (0, 3), (0, 3, 3))
+
+    # Negative natural orbital occupation must return None from spin_occupations.
+    neg_wfn = load("h2o_631gd")
+    neg_wfn.occupations = np.append(neg_wfn.occupations, -0.005)
+    assert neg_wfn.spin_occupations() is None
+
+    # ROHF occupation slightly below 1.0 must not yield negative beta occupation.
+    rohf = load("h2o_631gd")
+    rohf.occupations = np.array([2.0, 2.0, 2.0, 2.0, 0.999999])
+    alpha, beta = rohf.spin_occupations()
+    assert (beta >= 0.0).all()
+    np.testing.assert_allclose(alpha + beta, rohf.occupations)
+
+    # Empty virtual orbital with Unknown spin should not break occupied spin assignment.
+    wfx = parse_wfx(text_of("gaussian_ch3.wfx"))
+    assert wfx.energies is not None and len(wfx.energies) == len(wfx.occupations)
+    wfx.occupations = np.append(wfx.occupations, 0.0)
+    wfx.spins = list(wfx.spins) + ["?"]
+    alpha, beta = wfx.spin_occupations()
+    assert (alpha.sum(), beta.sum()) == (pytest.approx(5.0), pytest.approx(4.0))
+
+    # WFX nuclear names with spaces and lowercase gto keyword.
+    spaced = (
+        text_of("h2o_def2svp.wfx")
+        .replace("O1", "O 1")
+        .replace("H2", "H 2")
+        .replace("H3", "H 3")
+        .replace("<Keywords>\n GTO\n</Keywords>", "<Keywords>\n gto,\n</Keywords>")
+    )
+    parsed = parse_wfx(spaced)
+    assert parsed.symbols == ["O", "H", "H"]
+
+    # Non-positive exponents and zero-count headers raise WfnError.
+    bad_exp = re.sub(
+        r"(EXPONENTS\s+)([0-9]+\.[0-9]+[DdEe][+-]\d+)",
+        r"\1-\2",
+        text_of("h2o_631gd.wfn"),
+        count=1,
+    )
+    assert bad_exp != text_of("h2o_631gd.wfn")
+    with pytest.raises(WfnError):
+        parse_wfn(bad_exp)
+    zero_prim = re.sub(r"\d+\s+PRIMITIVES", "0 PRIMITIVES", text_of("h2o_631gd.wfn"), count=1)
+    with pytest.raises(WfnError):
+        parse_wfn(zero_prim)
+

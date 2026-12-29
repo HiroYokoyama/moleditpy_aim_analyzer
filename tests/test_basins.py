@@ -304,3 +304,114 @@ def test_li2_real_non_nuclear_attractor_basins():
     assert result.electrons[2] == pytest.approx(1.111, abs=5e-3)
     assert result.electrons.sum() == pytest.approx(5.988, abs=5e-3)
     assert np.abs(result.laplacian).max() < 0.01
+
+
+def test_ecp_hollow_shell_capture_radius_clamp():
+    """Hollow-shell ECP: d=2.50 finds a valid falling capture sphere; d=2.30 raises."""
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    alpha_m = 1.0 / (2.0 * 1.054**2)
+    norm_p = 1.0 / np.sqrt((np.pi / (2 * alpha_m)) ** 1.5 / (4 * alpha_m))
+    alpha_h = 2.0
+    norm_h = (2 * alpha_h / np.pi) ** 0.75
+
+    def make_mh(d):
+        return Wavefunction(
+            ["I", "H"],
+            [[0.0, 0.0, 0.0], [0.0, 0.0, d]],
+            [7.0, 1.0],
+            [0, 0, 0, 1],
+            [2, 3, 4, 1],
+            [alpha_m, alpha_m, alpha_m, alpha_h],
+            [
+                [norm_p, 0, 0, 0],
+                [0, norm_p, 0, 0],
+                [0, 0, norm_p, 0],
+                [0, 0, 0, norm_h],
+            ],
+            [2.0, 2.0, 2.0, 1.0],
+        )
+
+    ok = make_mh(2.50)
+    assert ok.missing_cores() == [0]
+    res = integrate(ok, rays=200)
+    assert res.electrons.sum() == pytest.approx(7.0, abs=5e-3)
+    assert np.abs(res.laplacian).max() < 0.02
+
+    too_short = make_mh(2.30)
+    assert too_short.missing_cores() == [0]
+    with pytest.raises(ValueError, match="core electrons"):
+        integrate(too_short, rays=100)
+
+
+def test_field_exact_outside_grid_and_no_spurious_outer_crossings():
+    """Points beyond _MARGIN use exact wavefunction values; no spurious outer crossings."""
+    for name in ("li2.wfn", "h2o_631gd.wfn"):
+        wfn = load(name)
+        top = analyze(wfn)
+        maxima = [p.position for p in top.of_kind("NCP")]
+        field = basins._Field(
+            basins._Grid(wfn, basins._SPACING), lambda *_: None, lambda: None, maxima
+        )
+        low = wfn.coords.min(axis=0) - basins._MARGIN - 0.5
+        high = wfn.coords.max(axis=0) + basins._MARGIN + 0.5
+        far = np.array(
+            [[high[0], 0.0, 0.0], [0.0, low[1], 0.0], [0.0, 0.0, high[2]]]
+        )
+        np.testing.assert_allclose(field.density(far), wfn.density(far), rtol=1e-12)
+        np.testing.assert_allclose(
+            field._interpolated(far), wfn.gradient(far)[1], rtol=1e-12
+        )
+        centers = np.vstack([wfn.coords, *(np.reshape(m, (1, 3)) for m in maxima)])
+        where = np.flatnonzero(
+            np.concatenate([wfn.charges > 0, np.ones(len(maxima), dtype=bool)])
+        )
+        radii = basins._capture_radii(wfn, centers[where], basins._directions(128))
+        crossings = basins._surfaces(
+            field, centers[where], radii, basins._directions(600), lambda *_: None, lambda: None
+        )
+        assert all(len(c) <= 1 for rows in crossings for c in rows)
+
+
+def test_shifted_hydrogen_maximum_basins():
+    """Polar X-H with shifted H maximum captures the H basin cleanly."""
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    ac, ax, ah, oh = 50.0, 0.35, 2.5, 0.093
+    nc, nx, nh = (2 * ac / np.pi) ** 0.75, (2 * ax / np.pi) ** 0.75, (2 * ah / np.pi) ** 0.75
+    wfn = Wavefunction(
+        ["O", "H"],
+        [[0.0, 0.0, 0.0], [0.0, 0.0, 1.7]],
+        [8.0, 1.0],
+        [0, 0, 1],
+        [1, 1, 1],
+        [ac, ax, ah],
+        [[nc, 0, 0], [0, nx, 0], [0, 0, nh]],
+        [2.0, 7.0 - oh, oh],
+    )
+    res = integrate(wfn, rays=200)
+    assert res.electrons.sum() == pytest.approx(9.0, abs=5e-3)
+    assert res.electrons[1] > 0.15
+    assert np.abs(res.laplacian).max() < 0.01
+
+
+def test_all_ghost_atoms_basins():
+    """An all-ghost-atom wavefunction (0 real nuclei) does not crash integrate()."""
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    alpha = 1.0
+    norm = (2 * alpha / np.pi) ** 0.75
+    wfn = Wavefunction(
+        ["Bq", "Bq"],
+        [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]],
+        [0.0, 0.0],
+        [0],
+        [1],
+        [alpha],
+        [[norm]],
+        [2.0],
+    )
+    res = integrate(wfn, rays=60)
+    assert len(res.electrons) == 2
+    np.testing.assert_allclose(res.electrons, 0.0)
+    np.testing.assert_allclose(res.charges, 0.0)

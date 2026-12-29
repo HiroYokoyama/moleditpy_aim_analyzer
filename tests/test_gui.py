@@ -1867,3 +1867,111 @@ def test_nna_show_and_label_settings(context, qapp):
     window.change_settings({"show_NCP": False})
     assert "aim_NCP" not in context.plotter.actors
     assert "NNA1" not in context.plotter.actors.get("aim_labels-labels", ())
+
+
+def test_deuterium_tritium_free_side_close_map_and_runtime_error_guards(
+    context, qapp, tmp_path, monkeypatch
+):
+    """D/T map to H; free_side uses shown atoms; close_map skips redundant 3D draw; deleted window safe."""
+    import subprocess
+
+    from qtaim_analyzer import gui
+    from qtaim_analyzer.wavefunction import Wavefunction
+
+    # 1. D and T map to atomic number 1 in build_molecule and 0 in MapWindow._charges.
+    wfn = Wavefunction(
+        ["O", "D", "T"],
+        [[0.0, 0.0, 0.0], [1.4, 1.1, 0.0], [-1.4, 1.1, 0.0]],
+        [8.0, 1.0, 1.0],
+        [0],
+        [1],
+        [1.0],
+        [[1.0]],
+        [2.0],
+    )
+    mol = gui.build_molecule(wfn)
+    assert [a.GetAtomicNum() for a in mol.GetAtoms()] == [8, 1, 1]
+    assert mol.GetNumBonds() == 2
+
+    context.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()
+    window = context.windows[plugin.WINDOW_ID]
+    window.take(wfn, "dto.wfn", None)
+    window.open_map()
+    assert window.map_window._charges() == [6, 0, 0]
+
+    # 2. free_side ignores off-plane unshown atoms even if projected onto the same 2D spot.
+    from qtaim_analyzer import map_window
+
+    seen_args = []
+    orig_free = map_window.free_side
+
+    def spy_free(positions, k):
+        seen_args.append((positions.shape[0], k))
+        return orig_free(positions, k)
+
+    monkeypatch.setattr(map_window, "free_side", spy_free)
+    wfn_plane = Wavefunction(
+        ["C", "C", "C", "O"],
+        [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.1, 0.0, 5.0]],
+        [6.0, 6.0, 6.0, 8.0],
+        [0],
+        [1],
+        [1.0],
+        [[1.0]],
+        [2.0],
+    )
+    window.take(wfn_plane, "plane.wfn", None)
+    window.open_map()
+    view = window.map_window
+    view.spins["map_size"].setValue(20)
+    map_and_wait(window, qapp)
+    assert seen_args and all(n == 3 for n, _ in seen_args)  # off-plane O excluded
+
+    # 3. close_map blocks in_3d signal so closing AimDialog does not trigger redundant owner.draw().
+    view.in_3d.setChecked(True)
+    draws = []
+    monkeypatch.setattr(window, "draw", lambda *a: draws.append(1))
+    window.close()
+    assert draws == []
+
+    # 4. _open_window handles a stale Qt window whose isVisible() or deleteLater() raises RuntimeError.
+    class DeadWindow:
+        def isVisible(self):
+            raise RuntimeError("deleted")
+
+    context.register_window(plugin.WINDOW_ID, DeadWindow())
+    reopened = plugin._open_window(context)
+    assert reopened.isVisible()
+
+    class HiddenDeadOnDelete:
+        def isVisible(self):
+            return False
+
+        def deleteLater(self):
+            raise RuntimeError("already deleted")
+
+    context.register_window(plugin.WINDOW_ID, HiddenDeadOnDelete())
+    reopened2 = plugin._open_window(context)
+    assert reopened2.isVisible()
+    reopened2.close()
+
+    # 5. Large-core ECP .wfx displays EDF Laplacian caveat in GUI status and exported CSV.
+    window = open_and_wait(context, qapp, "gaussian_hi_lanl2dz.wfx")
+    assert "valence-only G" in window.status.text()
+    target = tmp_path / "lanl2dz.csv"
+    monkeypatch.setattr(
+        gui.QFileDialog, "getSaveFileName", lambda *_: (str(target), "")
+    )
+    window.export_csv()
+    assert "valence-only G" in target.read_text(encoding="utf-8")
+
+    # 6. Importing map_window in a fresh interpreter binds Matplotlib to PySide6 even if PyQt6 is installed.
+    out = subprocess.check_output(
+        [
+            sys.executable,
+            "-c",
+            "import qtaim_analyzer.map_window; import matplotlib.backends.qt_compat as qc; print(qc.QT_API)",
+        ],
+        text=True,
+    )
+    assert out.strip() == "PySide6"

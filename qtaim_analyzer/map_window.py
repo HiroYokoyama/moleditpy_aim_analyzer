@@ -6,11 +6,6 @@ import logging
 import os
 
 import numpy as np
-from matplotlib import colormaps
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
-from matplotlib.colors import to_rgb
-from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import (
@@ -28,6 +23,17 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QVBoxLayout,
 )
+
+# PySide6 must be imported before Matplotlib's Qt backend so Matplotlib binds PySide6
+# even when PyQt6 is also installed in the environment.
+from matplotlib import colormaps  # isort: skip
+from matplotlib.backends.backend_agg import FigureCanvasAgg  # isort: skip
+from matplotlib.backends.backend_qtagg import (  # isort: skip
+    FigureCanvasQTAgg,
+    NavigationToolbar2QT,
+)
+from matplotlib.colors import to_rgb  # isort: skip
+from matplotlib.figure import Figure  # isort: skip
 
 from . import report, section, settings
 from .settings_window import MapSettingsDialog
@@ -484,7 +490,7 @@ class MapWindow(QDialog):
 
     def _charges(self):
         """Zero for hydrogen, for the choice of the first plane."""
-        return [0 if s == "H" else 6 for s in self.owner.wfn.symbols]
+        return [0 if s in ("H", "D", "T") else 6 for s in self.owner.wfn.symbols]
 
     # -- the plane --------------------------------------------------------
 
@@ -752,12 +758,13 @@ class MapWindow(QDialog):
             )  # fmt: skip
         if options["map_labels"]:
             dot, size = 0.5 * options["size_map_points"], options["size_map_text"]
-            for k in shown:
+            shown_xy = atoms[shown, :2]
+            for i, k in enumerate(shown):
                 text = report.atom_label(wfn, k)
                 gap = np.array([dot + 0.35 * size * len(text) + 3, dot + 0.8 * size])
                 ax.annotate(
                     text, atoms[k, :2],
-                    gap * free_side(atoms[:, :2], k), textcoords="offset points",
+                    gap * free_side(shown_xy, i), textcoords="offset points",
                     ha="center", va="center", fontsize=options["size_map_text"],
                     bbox={"boxstyle": "round,pad=0.15", "fc": "white", "alpha": 0.8, "lw": 0},
                 )  # fmt: skip
