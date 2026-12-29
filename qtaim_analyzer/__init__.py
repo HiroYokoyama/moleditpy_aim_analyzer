@@ -5,7 +5,7 @@ import ntpath
 import os
 
 PLUGIN_NAME = "QTAIM Analyzer"
-PLUGIN_VERSION = "0.8.9"
+PLUGIN_VERSION = "0.8.10"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Atoms-in-molecules (QTAIM) analysis of wavefunction files (.wfn, .wfx): finds the bond, "
