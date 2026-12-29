@@ -2018,3 +2018,55 @@ def test_element_labeled_ghost_atom_is_dummy_and_roundtrips_project():
     assert mol_saved.GetNumBonds() == 2
     assert mol_saved.GetAtomWithIdx(3).GetDegree() == 0
     assert gui.same_geometry(mol, mol_saved)
+
+
+def test_projects_from_before_ghost_atoms_were_dummies(
+    context, qapp, tmp_path, monkeypatch
+):
+    """Such projects hold the element of a ghost atom, not a dummy, and no charges."""
+    from qtaim_analyzer import gui
+
+    monkeypatch.setattr(gui.QMessageBox, "warning", lambda *a: pytest.fail(a[-1]))
+    with open(os.path.join(FOLDER, "h2o_631gd.wfn"), encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    ghost = max(k for k, line in enumerate(lines) if "CHARGE" in line)
+    lines[ghost] = lines[ghost].replace("CHARGE =  1.0", "CHARGE =  0.0")
+    path = tmp_path / "ghost.wfn"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    window = open_and_wait(context, qapp, str(path))
+    state = json.loads(json.dumps(context.save()))
+    del state["results"]["charges"]
+    old = Chem.RWMol(context.current_molecule)
+    assert old.GetAtomWithIdx(2).GetAtomicNum() == 0
+    old.GetAtomWithIdx(2).SetAtomicNum(1)
+
+    for results in (state["results"], None):
+        window.close()
+        context.current_molecule = old.GetMol()
+        context.load({"wfn": state["wfn"], "results": results})
+        qapp.processEvents()
+        window = context.windows[plugin.WINDOW_ID]
+        assert window.wfn is not None and window.is_shown()
+        window.calculate()  # reads the file again
+        assert window._worker is not None and window._worker.wait(60000)
+        qapp.processEvents()
+        assert window.topology is not None
+
+    other = Chem.RWMol(old)
+    other.GetAtomWithIdx(1).SetAtomicNum(9)  # a real atom still has to agree
+    context.current_molecule = other.GetMol()
+    window.follow_host()
+    assert window.wfn is None
+
+
+def test_window_forgets_the_file_of_a_replaced_molecule(context, qapp, tmp_path):
+    window = open_and_wait(context, qapp, "h2o_631gd.wfn")
+    context.current_molecule = Chem.AddHs(Chem.MolFromSmiles("C"))
+    window.follow_host()
+    assert window.wfn is None
+    assert "h2o_631gd" not in window.file_label.text() + window.file_label.toolTip()
+    # The menu entry opens the current file of MoleditPy, as in a new window.
+    context.project = str(shutil.copy(os.path.join(FOLDER, "hcl.wfn"), tmp_path))
+    context.menus["Analysis/Wavefunction/QTAIM Analyzer..."]()
+    assert context.windows[plugin.WINDOW_ID] is window
+    assert window.wfn is not None and "hcl.wfn" in window.file_label.text()
