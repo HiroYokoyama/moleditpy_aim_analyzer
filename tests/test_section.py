@@ -176,3 +176,31 @@ def test_map_ends_at_the_chosen_limits():
         longer = max(wanted[1] - wanted[0], wanted[3] - wanted[2])
         assert np.isclose(max(steps), longer / 39)  # nowhere coarser than asked for
         assert max(len(done.a1), len(done.a2)) == 40
+
+
+#: Printed by Multiwfn 3.8(dev), 8 December 2024, for a map through atoms 1, 2 and 3
+#: of the water dimer: point (angstrom, five decimals), rho, Laplacian.
+MULTIWFN_MAP = [
+    ([-2.87290, 0.66234, 0.0], 0.00588794, 0.02585194),
+    ([-0.54350, -0.40039, 0.0], 0.07852997, 0.21483151),
+    ([-2.11958, -0.77703, 0.0], 0.07351966, 0.27669537),
+    ([-2.73033, 0.62061, 0.0], 0.01189406, 0.05389682),
+    ([-2.15224, 1.28936, 0.0], 0.01979801, 0.08982479),
+    ([-2.19592, -0.60232, 0.0], 0.09794615, 0.35079835),
+]
+
+
+def test_map_agrees_with_multiwfn():
+    wfn = load("water_dimer.wfn")
+    points, rho, laplacian = zip(*MULTIWFN_MAP)
+    points = np.array(points) / BOHR_TO_ANGSTROM
+    plane = section.plane_through(*wfn.coords[:3])
+    assert np.abs(plane.project(points)[:, 2]).max() < 2e-5
+
+    for point, value, second in zip(points, rho, laplacian):
+        u, v, _ = plane.project(point)[0]
+        window = (u, u + 1, v, v + 1)  # its first point is this one
+        done = section.compute(wfn, plane, (0, 1, 2), 4.0, 5, window=window)
+        # The rounded coordinates change the values by up to 1e-5.
+        assert done.rho[0, 0] == pytest.approx(value, abs=1e-5)
+        assert done.laplacian[0, 0] == pytest.approx(second, abs=1e-4)
