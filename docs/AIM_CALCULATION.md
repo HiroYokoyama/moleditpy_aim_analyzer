@@ -38,6 +38,9 @@ conventions are involved, so `mo_engine.py` of the other analyzers is not used h
   order gives a wrong density without any message.
 - From centre 100 on the `I3` columns touch; `_integers` then cuts the line by width.
 - A file without its `END DATA` line, or whose blocks do not match the header, is refused.
+- **CASSCF from ORCA:** `orca_2aim` 6.1.1 writes only the first N/2 orbitals of a singlet with N
+  electrons, so occupied active orbitals are missing and the density is wrong. Compare the number of
+  electrons that the window shows with that of the molecule.
 - `missing_cores` compares ρ at each nucleus with Z³. Where the 1s electrons are absent (an
   effective core potential), the window warns that values near that atom are unreliable.
 
@@ -168,6 +171,11 @@ For a single determinant LI(A) + ½ Σ DI(A, B) = N(A) [3]. The formula is also 
 Kohn–Sham orbitals. With fractional occupations it is an approximation. Core electrons from an
 effective core potential count in N and q but not in LI and DI. If the file does not tell the
 spins, LI and DI are left out.
+
+A `.wfn` file does not name the spin state either. Two orbitals with one electron each are taken as
+electrons of the same spin, also if the file comes from an open-shell singlet. For CASSCF(2,2)
+wavefunctions of O₂ and CH₂ with these occupations, LI and DI agree with those from the exact pair density of the
+singlet within 0.0001; sharing the electrons evenly between the spins would not.
 
 `Integral of Laplacian` vanishes for an exact basin and so shows errors of the surface. The
 density of the inner electrons is too steep for the quadrature within 0.3 bohr of a nucleus; that
