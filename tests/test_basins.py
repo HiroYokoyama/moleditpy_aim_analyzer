@@ -268,6 +268,27 @@ def test_orbitals_on_the_grid():
         np.testing.assert_allclose(found.reshape(len(found), -1).T, expected, atol=1e-7)
 
 
+def test_density_grid_holds_few_orbitals_at_once(monkeypatch):
+    """All orbitals of a plane together took gigabytes for 150 atoms."""
+    wfn = load("benzene.wfn")
+    grid = basins._Grid(wfn, 0.8)
+    sizes = []
+    plane = basins._Grid.plane
+
+    def recorded(self, *args):
+        found = plane(self, *args)
+        sizes.append(len(found[0]))
+        return found
+
+    monkeypatch.setattr(basins._Grid, "plane", recorded)
+    field = basins._Field(grid, lambda *_: None, lambda: None, [])
+    assert len(wfn.occupations) == 21 and set(sizes) == {16, 5}
+    i, j, k = (n // 2 for n in grid.shape)
+    point = np.array([[grid.axes[0][i], grid.axes[1][j], grid.axes[2][k]]])
+    found = field.rho.reshape(grid.shape)[i, j, k]
+    np.testing.assert_allclose(found, wfn.density(point)[0], rtol=1e-5)
+
+
 def test_shallow_non_nuclear_attractors():
     """Closely spaced NNAs with stiff ridges keep all electrons and symmetry."""
     from qtaim_analyzer.wavefunction import Wavefunction

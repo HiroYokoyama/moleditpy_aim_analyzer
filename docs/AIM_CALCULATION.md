@@ -88,6 +88,11 @@ Primitives with `a r^2 > 40` at every point of a batch are skipped.
    points lie there.
 3. **Grid:** only if the set is still incomplete, a 0.8 bohr grid over the molecule.
 
+Step 1 also starts at every ghost atom and 0.02 to 0.3 bohr around it, and step 3 on more
+directions up to 0.5 bohr. In a counterpoise calculation the functions of a ghost oxygen make a
+hollow of the density at its place, with maxima, bond, ring and cage points within 0.2 bohr. Their ρ
+is about 10⁻⁵.
+
 `_newton` solves `H s = -g` in the eigenvectors of the Hessian, limits a step to 0.25 bohr
 and accepts a point once the full step is below 10⁻⁷ bohr. The criterion is the step and not
 the gradient, because far from the molecule the gradient is small everywhere. Points with
