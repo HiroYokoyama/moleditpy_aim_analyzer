@@ -160,6 +160,16 @@ describes the calculation, its verification and the literature;
 [tests/README.md](tests/README.md) gives the origin of the test data, which come from ORCA 6.1.1
 and Gaussian 16.
 
+## Validation
+
+Critical points and basins were compared with Multiwfn 3.8(dev), update of 8 December 2024, for
+wavefunctions of ORCA and Gaussian: water, its dimer, triplet CH₂, HCl, HI, Li₂, benzene, cubane,
+the pyrene cation, ferrocene and Ni(CO)₄. Both programs found the same critical points. ρ, ∇²ρ, the
+ellipticity, G, V and H agree within 2 × 10⁻⁹ a.u., except V and H of HI, where the core density is treated
+differently (up to 0.045). Atomic charges differ by up to 0.010, LI by 0.017 and DI by 0.009. Where the charges
+differ most, a separate integration agrees with this plugin within 0.0002. See
+[tests/README.md](tests/README.md) for the tables and what was not compared.
+
 ## License
 
 This is a standard open-source project, provided as is, without warranty. The results were

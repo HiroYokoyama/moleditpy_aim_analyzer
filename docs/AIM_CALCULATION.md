@@ -39,8 +39,9 @@ conventions are involved, so `mo_engine.py` of the other analyzers is not used h
 - From centre 100 on the `I3` columns touch; `_integers` then cuts the line by width.
 - A file without its `END DATA` line, or whose blocks do not match the header, is refused.
 - **CASSCF from ORCA:** `orca_2aim` 6.1.1 writes only the first N/2 orbitals of a singlet with N
-  electrons, so occupied active orbitals are missing and the density is wrong. Compare the number of
-  electrons that the window shows with that of the molecule.
+  electrons, so occupied active orbitals are missing and the density is wrong. The window
+  warns if the number of electrons is not whole or, for `.wfx` files, not the one the file states. A
+  `.wfn` file that lacks a whole electron looks like that of another ion, so check the number shown.
 - `missing_cores` compares ρ at each nucleus with Z³. Where the 1s electrons are absent (an
   effective core potential), the window warns that values near that atom are unreliable.
 
@@ -219,9 +220,8 @@ with LANL2DZ in a file of ORCA, the integration is refused.
 
 Checks that were made once and are not part of `tests/`:
 
-- **Another program.** Critical points of nine systems (including pyrene cation with 105 orbitals
-  and Li₂ with a non-nuclear attractor), and charges and ∫∇²ρ of the basins, were compared with
-  Multiwfn; see [`tests/README.md`](../tests/README.md).
+- **Another program.** Critical points and their properties for 14 wavefunctions and the
+  basins of 11 were compared with Multiwfn, and the basins that differed most with a third integration; see [`tests/README.md`](../tests/README.md).
 - **Invariance.** Rotating, moving and reordering the atoms changed neither the critical points nor
   the bonded atoms, and ρ by less than 10⁻¹¹. Charges changed by up to 0.004, the error of 600 rays.
 - **Completeness.** A denser search found no further point in 52 random clusters.
