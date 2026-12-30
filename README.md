@@ -167,7 +167,8 @@ wavefunctions of ORCA and Gaussian: water, its dimer, triplet CH₂, HCl, HI, Li
 the pyrene cation, ferrocene and Ni(CO)₄. Both programs found the same critical points. ρ, ∇²ρ, the
 ellipticity, G, V and H agree within 2 × 10⁻⁹ a.u., except V and H of HI, where the core density is treated
 differently (up to 0.045). Atomic charges differ by up to 0.010, LI by 0.017 and DI by 0.009. Where the charges
-differ most, a separate integration agrees with this plugin within 0.0002. See
+differ most, a separate integration agrees with this plugin within 0.0002. The atoms of each bond (32 wavefunctions of up to
+26 atoms, with La, Ce, Gd, Lu and U) and the values on 2D maps (8 systems) agree too. See
 [tests/README.md](tests/README.md) for the tables and what was not compared.
 
 ## License

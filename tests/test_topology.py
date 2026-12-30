@@ -1,4 +1,5 @@
 import csv
+import gzip
 import os
 
 import numpy as np
@@ -7,7 +8,7 @@ import pytest
 from qtaim_analyzer import project, report
 from qtaim_analyzer.basins import Basins
 from qtaim_analyzer.topology import analyze
-from qtaim_analyzer.wavefunction import Wavefunction, read_wfn
+from qtaim_analyzer.wavefunction import Wavefunction, parse_wfn, read_wfn
 
 FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
 
@@ -304,7 +305,11 @@ def test_polar_xh_bcp_within_nucleus_radius_of_shifted_h_max():
     from qtaim_analyzer.wavefunction import Wavefunction
 
     ac, ax, ah, oh = 50.0, 0.35, 2.5, 0.093
-    nc, nx, nh = (2 * ac / np.pi) ** 0.75, (2 * ax / np.pi) ** 0.75, (2 * ah / np.pi) ** 0.75
+    nc, nx, nh = (
+        (2 * ac / np.pi) ** 0.75,
+        (2 * ax / np.pi) ** 0.75,
+        (2 * ah / np.pi) ** 0.75,
+    )
     wfn = Wavefunction(
         ["O", "H"],
         [[0.0, 0.0, 0.0], [0.0, 0.0, 1.7]],
@@ -400,9 +405,18 @@ def test_ecp_enclosed_by_ligand_shell_topology():
     phi_g = (1 + np.sqrt(5)) / 2
     ico = np.array(
         [
-            [0, 1, phi_g], [0, -1, phi_g], [0, 1, -phi_g], [0, -1, -phi_g],
-            [1, phi_g, 0], [-1, phi_g, 0], [1, -phi_g, 0], [-1, -phi_g, 0],
-            [phi_g, 0, 1], [-phi_g, 0, 1], [phi_g, 0, -1], [-phi_g, 0, -1],
+            [0, 1, phi_g],
+            [0, -1, phi_g],
+            [0, 1, -phi_g],
+            [0, -1, -phi_g],
+            [1, phi_g, 0],
+            [-1, phi_g, 0],
+            [1, -phi_g, 0],
+            [-1, -phi_g, 0],
+            [phi_g, 0, 1],
+            [-phi_g, 0, 1],
+            [phi_g, 0, -1],
+            [-phi_g, 0, -1],
         ],
         dtype=float,
     )
@@ -505,9 +519,7 @@ def test_equivalent_points_missed_by_the_coarse_grid():
     exponents = np.repeat([4.0, 0.036, 0.29], 9)
     scale = (2 * exponents / np.pi) ** 0.75
     orbitals = [np.r_[np.eye(9)[k], np.zeros(18)] for k in range(9)]
-    orbitals.append(
-        np.r_[np.zeros(9), 0.51, np.full(8, 0.69), -0.54, np.full(8, 0.1)]
-    )
+    orbitals.append(np.r_[np.zeros(9), 0.51, np.full(8, 0.69), -0.54, np.full(8, 0.1)])
     for x in corners.T:
         orbitals.append(np.r_[np.zeros(9), 0, 0.3 * x, 0, 0.1 * x])
     orbitals.append(np.r_[np.zeros(9), 0, 0.3 * corners.prod(axis=1), np.zeros(9)])
@@ -536,3 +548,34 @@ def test_incomplete_set_is_named_in_the_csv_file():
     )
     assert "# Poincaré–Hopf: n − b + r − c = 2, not 1" in head
     assert "# Source: a.wfn\n" in head
+
+
+#: Atoms at the ends of the bond paths, from Multiwfn 3.8(dev), 8 December 2024.
+MULTIWFN_BONDS = {
+    "water_dimer": "1-2 1-3 3-4 4-5 4-6",
+    "ch2_triplet": "1-2 1-3",
+    "benzene": "1-2 1-3 1-11 3-4 3-5 5-6 5-7 7-8 7-9 9-10 9-11 11-12",
+    "cubane": "1-2 1-3 1-5 1-9 3-4 3-7 3-11 5-6 5-7 5-13 7-8 7-15 9-10 9-11 9-13 11-12 11-15 13-14 13-15 15-16",
+}
+
+
+@pytest.mark.parametrize("name", MULTIWFN_BONDS)
+def test_bond_atoms_agree_with_multiwfn(name):
+    bonds = analyze(load(name)).of_kind("BCP")
+    found = sorted("-".join(str(a + 1) for a in sorted(b.atoms)) for b in bonds)
+    assert found == sorted(MULTIWFN_BONDS[name].split())
+
+
+def test_bonds_of_a_core_potential_with_density_at_the_nucleus():
+    """The 4s orbital of Gd leaves 4013 a.u. at the nucleus, without any core electron.
+
+    The density has a second maximum there, inside the shell of the 4s and 4p electrons,
+    at which the bond paths end.
+    """
+    with gzip.open(os.path.join(FOLDER, "gdcl3_ecp.wfn.gz"), "rt") as handle:
+        wfn = parse_wfn(handle.read())
+    assert wfn.density(wfn.coords[:1])[0] > 0.05 * wfn.charges[0] ** 3
+    assert wfn.missing_cores() == [0]
+    topology = analyze(wfn)
+    assert topology.counts == (4, 3, 0, 0)
+    assert {b.atoms for b in topology.of_kind("BCP")} == {(0, 1), (0, 2), (0, 3)}

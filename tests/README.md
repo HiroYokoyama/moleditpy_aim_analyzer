@@ -13,6 +13,7 @@ name starts with `gaussian_`, with Gaussian 16 (B3LYP):
 | `*.out` | output of the same jobs, passed through `tools/sanitize_orca_output.py` |
 | `orca_molden_density.csv` | densities at 60 points per system, evaluated from the Molden file that `orca_2mkl` wrote for the same job, with the orbital engine of the Molden Analyzer plugin |
 | `h2o_def2svp.*` | `.wfn` and `.wfx` that ORCA wrote for one job, B3LYP/def2-SVP |
+| `gdcl3_ecp.wfn.gz` | GdCl₃, octet, UPBE/def2-SVP with the core potential of def2 on Gd, idealized geometry; compressed |
 | `gaussian_hi_ecp.wfx` | written by Gaussian (`Output=WFX`), B3LYP/def2-SVP with the core density of iodine; title changed |
 | `hi_lanl2dz.wfx`, `gaussian_hi_lanl2dz.*` | HI with a large effective core potential, B3LYP/LANL2DZ, by ORCA and Gaussian |
 | `gaussian_ch3.*` | `.wfx` and `.wfn` that Gaussian wrote for the methyl radical, UB3LYP/6-31G(d) |
@@ -68,6 +69,25 @@ up to 0.05 bohr farther.
 - **Ghost atoms** (`water_counterpoise.wfn`): both find the points with ρ above 10⁻⁶ around the ghost oxygen. Multiwfn
   lists an attractor and a cage point with lower ρ as well, which this plugin leaves out.
 
+### Bond atoms
+
+The nuclei at the two ends of each bond path are the same in both programs for every bond of: water (RHF/cc-pVQZ and
+relaxed MP2), its dimer, triplet CH₂, benzene, cubane, naphthalene, aspirin, caffeine, the benzene dimer (24 atoms),
+the pyrene cation, HCl, Li₂ (with its non-nuclear attractor), O₃ (MP2), CH₃Br, formaldehyde, HI, Ni(CO)₄,
+ferrocene, OsO₄, YCl₃, [Co(CN)₆]³⁻, [Mn(H₂O)₆]²⁺, [IrCl₆]³⁻, and LaCl₃, GdCl₃, LuCl₃, CeF₄ and UF₆ with core
+potentials (PBE/def2-TZVP), the last three also with all electrons (PBE-DKH/DKH-def2-SVP, SARC-DKH-TZVP on the metal).
+
+Up to version 0.8.11, the bonds of Gd with the core potential of def2 had no atoms. Its 4s orbital leaves a density of
+4013 a.u. at the nucleus, which was taken for that of the core. The trichlorides of all lanthanides from Ce to Yb were
+calculated with def2-SVP and (except Gd) def2-TZVP to look for others: Tb and Dy have such a density too. All
+of them now get their three bonds, and the missing core is reported.
+
+### 2D maps
+
+Multiwfn calculated ρ and ∇²ρ at 60 × 50 points of the plane through atoms 1, 2 and 3 of the water dimer,
+benzene, O₃ (MP2), ferrocene, Ni(CO)₄, CH₂, OsO₄ and water (cc-pVQZ), and the plugin at the coordinates it wrote. These have
+five decimals (in Å). More than 0.2 bohr from the nuclei, each difference is smaller than the change of the value by that rounding.
+
 ### Atomic basins
 
 600 rays (the default) against the mixed grids of Multiwfn with exact refinement of the boundaries:
@@ -117,9 +137,9 @@ Molden files within 2 × 10⁻⁶ and 2 × 10⁻¹⁰. The limits are the digits
 
 ### Not compared
 
-- The atoms assigned to each bond, and the values on 2D maps.
 - `gaussian_hi_lanl2dz.wfn`, HI with a large core potential and no core density. Multiwfn adds a core density of its own; this
   plugin warns and does not integrate the atoms.
+- Basins of molecules with more than 21 atoms and of compounds of the f block.
 - Basins at 0.06 bohr for Li₂, benzene, cubane, ferrocene and Ni(CO)₄, and basins of the pyrene cation.
 - Files of Molden2AIM, and h functions, which are not supported.
 

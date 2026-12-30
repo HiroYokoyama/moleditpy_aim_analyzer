@@ -222,6 +222,12 @@ def _ecp_radii(wfn):
         if not in_atom.any():
             in_atom = trial < nearest_other
         shell = int(np.where(in_atom, med, -np.inf).argmax())
+        # The orbitals of some potentials, those of Gd for one, have a peak at the nucleus
+        # that is higher than the shell around it: take the outermost clear maximum.
+        for k in range(shell + 2, int(in_atom.sum()) - 1):
+            peak = med[k] > med[k - 1] and med[k] >= med[k + 1]
+            if peak and med[k] > 1.2 * med[shell:k].min():
+                shell = k
         falls[:shell] = False
         if falls[shell : shell + 5].any():
             first = shell + int(falls[shell:].argmax())
@@ -383,9 +389,7 @@ def _trace(
         )
 
     prev_dist = distances(x)
-    step_floor = (
-        1e-4 if capture is None else np.where(capture[None, :] > 0, 2e-3, 1e-4)
-    )
+    step_floor = 1e-4 if capture is None else np.where(capture[None, :] > 0, 2e-3, 1e-4)
     for _ in range(limit):
         advance(1 - len(active) / len(x))
         if not len(active):
