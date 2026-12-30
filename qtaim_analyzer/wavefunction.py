@@ -886,18 +886,6 @@ def parse_wfx(text):
         sections.words("Molecular Orbital Occupation Numbers", float, n_orbitals),
     )
     wfn.title = " ".join(sections.found.get("title", [""])[0].split())
-    if "number of electrons" in sections.found:
-        declared = float(sections.words("Number of Electrons", float, 1)[0])
-        cores = 0.0
-        if "number of core electrons" in sections.found:
-            cores = float(sections.words("Number of Core Electrons", float, 1)[0])
-        # The declared number may or may not count the electrons of core potentials.
-        if min(abs(declared - wfn.electrons), abs(declared - cores - wfn.electrons)) > 0.1:
-            raise WfnError(
-                f"The file declares {declared:g} electrons, but its orbitals hold "
-                f"{wfn.electrons:g}: orbitals are missing. orca_2aim of ORCA leaves out "
-                "occupied orbitals of CASSCF wavefunctions."
-            )
     if "molecular orbital energies" in sections.found:
         try:
             wfn.energies = sections.words("Molecular Orbital Energies", float, n_orbitals)

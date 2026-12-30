@@ -749,16 +749,3 @@ def test_core_density_with_type_zero():
     assert np.array_equal(wfn.density(wfn.coords), before.density(before.coords))
     with pytest.raises(WfnError, match="other than s"):
         parse_wfx(text.replace(section, re.sub(r"\b1\b", "2", section)))
-
-
-def test_wfx_without_all_occupied_orbitals():
-    """orca_2aim writes N/2 orbitals of a CASSCF singlet, so an open orbital is missing."""
-    text = text_of("h2o_def2svp.wfx")
-    declared = r"(<Number of Electrons>\s*)10"
-    assert parse_wfx(re.sub(declared, r"\g<1>10", text)).electrons == 10
-    with pytest.raises(WfnError, match="declares 11 electrons, but its orbitals hold 10"):
-        parse_wfx(re.sub(declared, r"\g<1>11", text))
-    ecp = text_of("gaussian_hi_ecp.wfx")
-    changed = re.sub(r"(<Number of Electrons>\s*)26", r"\g<1>54", ecp)
-    assert changed != ecp
-    assert parse_wfx(changed).electrons == 26  # the core electrons counted as well

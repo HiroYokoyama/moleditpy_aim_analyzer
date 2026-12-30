@@ -39,9 +39,8 @@ conventions are involved, so `mo_engine.py` of the other analyzers is not used h
 - From centre 100 on the `I3` columns touch; `_integers` then cuts the line by width.
 - A file without its `END DATA` line, or whose blocks do not match the header, is refused.
 - **CASSCF from ORCA:** `orca_2aim` 6.1.1 writes only the first N/2 orbitals of a singlet with N
-  electrons, so occupied active orbitals are missing and the density is wrong. A `.wfx` file states
-  the number of electrons and is then refused. A `.wfn` file does not: compare the number of
-  electrons that the window shows.
+  electrons, so occupied active orbitals are missing and the density is wrong. Compare the number of
+  electrons that the window shows with that of the molecule.
 - `missing_cores` compares ρ at each nucleus with Z³. Where the 1s electrons are absent (an
   effective core potential), the window warns that values near that atom are unreliable.
 
