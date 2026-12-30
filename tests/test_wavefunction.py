@@ -7,7 +7,14 @@ import re
 import numpy as np
 import pytest
 
-from qtaim_analyzer.wavefunction import WfnError, parse_wfn, parse_wfx, read_wfn
+from qtaim_analyzer import wavefunction
+from qtaim_analyzer.wavefunction import (
+    Wavefunction,
+    WfnError,
+    parse_wfn,
+    parse_wfx,
+    read_wfn,
+)
 
 FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
 SYSTEMS = ["h2o_631gd", "h2o_ccpvqz", "benzene", "cubane", "water_dimer", "ch2_triplet"]
@@ -749,3 +756,44 @@ def test_core_density_with_type_zero():
     assert np.array_equal(wfn.density(wfn.coords), before.density(before.coords))
     with pytest.raises(WfnError, match="other than s"):
         parse_wfx(text.replace(section, re.sub(r"\b1\b", "2", section)))
+
+
+def test_slightly_negative_occupation_with_stated_spins():
+    """As in relaxed MP2 densities; the .wfx file states the spins and the electrons."""
+    for name, spins, electrons in (
+        ("h2o_def2svp.wfx", "ab", (5, 5)),
+        ("gaussian_ch3.wfx", "a", (5, 4)),
+    ):
+        wfn = read_wfn(os.path.join(FOLDER, name))
+        extra = wfn.coefficients[:1]
+        wfn.coefficients = np.vstack([wfn.coefficients, extra])
+        wfn.occupations = np.append(wfn.occupations, -0.0005)
+        wfn.spins = [*wfn.spins, spins]
+        alpha, beta = wfn.spin_occupations()
+        np.testing.assert_allclose((alpha.sum(), beta.sum()), electrons, atol=1e-3)
+        np.testing.assert_allclose(alpha + beta, wfn.occupations)
+        wfn.spins[-1] = "?"
+        assert wfn.spin_occupations() is None
+        wfn.spins[-1] = spins
+        wfn.occupations[-1] = -0.2
+        assert wfn.spin_occupations() is None
+        wfn.occupations[-1] = -0.0005
+        wfn.beta_electrons = None  # nothing to check the spins with
+        assert wfn.spin_occupations() is None
+
+
+def test_missing_cores_takes_few_nuclei_at_a_time(monkeypatch):
+    """All nuclei together took gigabytes for some hundred atoms."""
+    wfn = load("gamess_bih3_sbkjc")
+    assert wfn.missing_cores() == [0]
+    sizes = []
+    evaluate = Wavefunction._orbitals
+
+    def recorded(self, points, order):
+        sizes.append(len(points))
+        return evaluate(self, points, order)
+
+    monkeypatch.setattr(Wavefunction, "_orbitals", recorded)
+    monkeypatch.setattr(wavefunction, "_NUCLEI", 3)
+    assert wfn.missing_cores() == [0]
+    assert sizes == [3, 1]

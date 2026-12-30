@@ -94,6 +94,10 @@ _ELEMENT_NAMES = {
 _EXPONENT_CUTOFF = 40.0
 #: Below this share of Z^3 the density at a nucleus lacks the 1s electrons.
 _CORE_SHARE = 0.05
+#: Nuclei at which missing_cores() evaluates the density together.
+_NUCLEI = 32
+#: Natural occupations of relaxed densities can be slightly negative.
+_LOWEST_OCCUPATION = -0.1
 #: Elements for which a charge of 1 or 2 is that of the whole nucleus.
 _NO_CORE = ("H", "D", "T", "He")
 #: Numbers of electrons that effective core potentials usually replace.
@@ -329,11 +333,15 @@ class Wavefunction:
 
         A .wfn file does not name the spin. Without doubly occupied orbitals it lists
         the alpha orbitals first, so the energy falls once where the beta ones begin.
+        Relaxed densities of correlated methods have slightly negative natural
+        occupations; they are accepted if the file states the spins and both numbers
+        of electrons.
         """
         occ = self.occupations
-        if (occ < -1e-6).any():
+        stated = None not in (self.spins, self.alpha_electrons, self.beta_electrons)
+        if occ.min(initial=0) < (_LOWEST_OCCUPATION if stated else -1e-6):
             return None
-        full = occ > 1e-6  # empty orbitals say nothing about the spins
+        full = np.abs(occ) > 1e-6  # empty orbitals say nothing about the spins
 
         def _matches_metadata(alpha, beta):
             if (
@@ -416,8 +424,12 @@ class Wavefunction:
     def missing_cores(self):
         """Indices of the atoms whose core electrons are not in the file (ECP)."""
         # Not through density(), whose hook belongs to a running calculation.
-        phi = self._orbitals(self.coords, 0)[0]
-        rho = (phi * phi) @ self.occupations + self._core(self.coords)[0]
+        rho = np.empty(len(self.coords))
+        for start in range(0, len(rho), _NUCLEI):  # all at once can take gigabytes
+            part = slice(start, start + _NUCLEI)
+            phi = self._orbitals(self.coords[part], 0)[0]
+            rho[part] = (phi * phi) @ self.occupations
+            rho[part] += self._core(self.coords[part])[0]
         return [
             k
             for k, (symbol, charge, r) in enumerate(
