@@ -282,6 +282,24 @@ def _atom_seeds(coords):
     return np.array(seeds).reshape(-1, 3)
 
 
+def _ghost_seeds(wfn, radii=(0.02, 0.1, 0.3), count=20):
+    """Points at the ghost atoms and close around them.
+
+    Their basis functions can give the density a maximum there that is as sharp as a
+    core, or a dimple with points around it. The other seeds may be too far away.
+    """
+    real = wfn.coords[wfn.charges > 0]
+    seeds = []
+    for ghost in wfn.coords[wfn.charges <= 0]:
+        lines = real - ghost
+        away = np.linalg.norm(lines, axis=1)
+        order = [k for k in np.argsort(away)[:3] if away[k] > _SAME_POINT]
+        lines = lines[order] / away[order, None]
+        unit = np.vstack([_directions(count), lines, -lines])
+        seeds += [ghost[None], *(ghost + r * unit for r in radii)]
+    return np.vstack(seeds) if seeds else np.zeros((0, 3))
+
+
 def _grid_seeds(coords, spacing=0.8, margin=2.0):
     """A regular grid over the molecule, for what the atom seeds missed."""
     if not len(coords):
@@ -443,9 +461,8 @@ def analyze(wfn, progress=None):
     advance = stage("Searching between the atoms...")
     nuclear = _nuclear_maxima(wfn)
     exclude, capture = _ecp_radii(wfn)
-    positions = _merge(
-        wfn, nuclear, [], _newton(wfn, _atom_seeds(wfn.coords), advance), exclude
-    )
+    seeds = np.vstack([_atom_seeds(wfn.coords), _ghost_seeds(wfn)])
+    positions = _merge(wfn, nuclear, [], _newton(wfn, seeds, advance), exclude)
     points = _classify(wfn, positions)
     rings = [p.position for p in points if p.kind == "RCP"]
     if len(rings) > 1:
@@ -459,7 +476,10 @@ def analyze(wfn, progress=None):
         points = _classify(wfn, positions)
     if not Topology(points, n_nuclei).complete:
         advance = stage("Searching on a grid...")
-        found = _newton(wfn, _grid_seeds(wfn.coords), advance)
+        # The grid leaves out the surroundings of the atoms, ghost atoms included.
+        close = _ghost_seeds(wfn, (0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5), 60)
+        seeds = np.vstack([_grid_seeds(wfn.coords), close])
+        found = _newton(wfn, seeds, advance)
         positions = _merge(wfn, nuclear, positions, found, exclude)
         points = _classify(wfn, positions)
     points.sort(key=lambda p: -p.rho)  # numbers the maxima as in the final order
