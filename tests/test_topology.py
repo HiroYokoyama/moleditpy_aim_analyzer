@@ -151,6 +151,31 @@ def test_ghost_atoms_change_nothing():
         assert project.unpack(project.pack(wfn, found))[1].complete
 
 
+def test_points_around_ghost_atoms_are_found():
+    """Water with the functions of the other molecule of the dimer (counterpoise).
+
+    The oxygen functions without a nucleus make a small hollow in the density, with
+    other points around it. Reference: positions of Multiwfn, started from many points
+    around the ghost atoms.
+    """
+    wfn = load("water_counterpoise")
+    found = analyze(wfn)
+    assert found.counts == (4, 3, 2, 2) and found.complete
+    ghosts = {
+        "NNA1": (-3.026623, -0.274475, 0),
+        "BCP3": (-2.904332, -0.412769, 0),
+        "RCP1": (-2.920093, -0.013188, 0),
+        "RCP2": (-4.161052, 0.033696, 0),
+        "CCP1": (-2.926807, -0.214671, 0),
+        "CCP2": (-2.872728, -0.189048, 0),
+    }
+    points = {p.name: p for p in found.points}
+    assert set(points) == {"BCP1", "BCP2", *ghosts}
+    for name, position in ghosts.items():
+        assert np.allclose(points[name].position, position, atol=2e-6)
+    assert [p.atoms for p in found.of_kind("BCP")] == [(3, 4), (3, 5), (3, 6)]
+
+
 def test_paths_end_at_nuclei_without_a_cusp():
     """In a small basis set the maximum of hydrogen is 0.1 bohr off its nucleus."""
     wfn = load("h2o_def2svp")
@@ -308,7 +333,7 @@ def test_large_core_edf_laplacian_caveat():
     note = report.edf_laplacian_note(top_large)
     assert "valence-only G" in note and "|V|/G" in note
     assert note in report.summary(large, top_large)
-    header = report.csv_header("gaussian_hi_lanl2dz.wfx", note=note)
+    header = report.csv_header("gaussian_hi_lanl2dz.wfx", "", note)
     assert note in header
     packed = project.pack(large, top_large)
     assert packed["core_laplacian_at_bcp"] is True

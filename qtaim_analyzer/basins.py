@@ -30,6 +30,7 @@ _COARSE_STEP = 0.25  # where only the interval with the surface is looked for
 _MAX_STEPS = 400
 _HALVINGS = 7
 _TOGETHER = 2000  # points handled by one thread at a time
+_ORBITALS = 16  # of a grid plane held in memory at a time
 _THREADS = min(4, os.cpu_count() or 1)  # more were slower
 _RAYS = 600  # from each maximum
 _GAUSSIAN_CUTOFF = 36.0
@@ -93,12 +94,12 @@ class _Grid:
             for k, x in enumerate(self.axes)
         ]
 
-    def plane(self, i):
+    def plane(self, i, orbitals=slice(None)):
         """Orbitals (orbital, y, z) at x number *i* and their first derivatives."""
         (fx, dx), (fy, dy), (fz, dz) = self.factors
         size = np.maximum(np.abs(fx[:, i]), np.abs(dx[:, i]))
         used = np.flatnonzero(size > 1e-12)
-        weights = self.wfn.coefficients[:, used]
+        weights = self.wfn.coefficients[orbitals][:, used]
         fy, dy, fz, dz = (f[used] for f in (fy, dy, fz, dz))
 
         def product(x, y, z):
@@ -151,14 +152,18 @@ class _Field:
         rho = np.empty(grid.shape, dtype=np.float32)
 
         def fill(i):
-            check()
-            phi, *first = grid.plane(i)
-            weighted = phi * occ[:, None, None]
-            core, *core_first = grid.core_plane(i)
-            rho[i] = np.einsum("iyz,iyz->yz", weighted, phi) + core
-            for k in range(3):
-                change = 2 * np.einsum("iyz,iyz->yz", weighted, first[k])
-                values[i, :, :, k] = change + core_first[k]
+            total, *slopes = grid.core_plane(i)
+            # Not all orbitals at once: for 150 atoms they would take gigabytes.
+            for start in range(0, len(occ), _ORBITALS):
+                check()
+                some = slice(start, start + _ORBITALS)
+                phi, *first = grid.plane(i, some)
+                weighted = phi * occ[some, None, None]
+                total += np.einsum("iyz,iyz->yz", weighted, phi)
+                for slope, change in zip(slopes, first):
+                    slope += 2 * np.einsum("iyz,iyz->yz", weighted, change)
+            rho[i] = total
+            values[i] = np.stack(slopes, axis=-1)
 
         _in_threads(
             fill, range(n), lambda done: report("Calculating the density...", done)

@@ -575,9 +575,11 @@ class AimDialog(QDialog):
         self.map_button.setEnabled(True)
         cores = wfn.all_electrons - wfn.electrons
         extra = f" and {cores:.0f} core electrons" if cores > 0.5 else " electrons"
+        warning = report.missing_electrons_note(wfn)
+        warning = f"\n{warning}" if warning else ""
         self.file_label.setText(
             f"{shortened(name)}: {len(wfn.symbols)} atoms, "
-            f"{wfn.electrons:g}{extra}. All values are in atomic units."
+            f"{wfn.electrons:g}{extra}. All values are in atomic units.{warning}"
         )
         self.file_label.setToolTip(path)
         try:
@@ -870,7 +872,12 @@ class AimDialog(QDialog):
             note = ""
         if table is not self.table:
             version = self.basins.version
-        text = report.csv_header(self.path, version, note=note) + text
+        text = (
+            report.csv_header(
+                self.path, version, note, report.missing_electrons_note(self.wfn)
+            )
+            + text
+        )
         title = "Export " + self.tabs.tabText(self.tabs.currentIndex())
         start = f"{os.path.splitext(self.path)[0]}_{name}.csv"
         path, _ = QFileDialog.getSaveFileName(self, title, start, "CSV files (*.csv)")
