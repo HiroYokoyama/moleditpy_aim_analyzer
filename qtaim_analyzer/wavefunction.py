@@ -38,7 +38,7 @@ _HEADER = re.compile(
     re.IGNORECASE,
 )
 _ATOM = re.compile(
-    r"^\s*([A-Za-z0-9_]+(?:\s+\d+)?)\s*\(\s*(?:CENTRE|CENTER)\s*(?:\d+|\*+)\s*\)(.*)$",
+    r"^\s*([^\s(]+(?:\s+\d+)?)\s*\(\s*(?:CENTRE|CENTER)\s*(?:\d+|\*+)\s*\)(.*)$",
     re.IGNORECASE,
 )
 _MO_HEADER = re.compile(r"^\s*(?:MO|NO)(?:\s|\d|\*)", re.IGNORECASE)
@@ -886,6 +886,18 @@ def parse_wfx(text):
         sections.words("Molecular Orbital Occupation Numbers", float, n_orbitals),
     )
     wfn.title = " ".join(sections.found.get("title", [""])[0].split())
+    if "number of electrons" in sections.found:
+        declared = float(sections.words("Number of Electrons", float, 1)[0])
+        cores = 0.0
+        if "number of core electrons" in sections.found:
+            cores = float(sections.words("Number of Core Electrons", float, 1)[0])
+        # The declared number may or may not count the electrons of core potentials.
+        if min(abs(declared - wfn.electrons), abs(declared - cores - wfn.electrons)) > 0.1:
+            raise WfnError(
+                f"The file declares {declared:g} electrons, but its orbitals hold "
+                f"{wfn.electrons:g}: orbitals are missing. orca_2aim of ORCA leaves out "
+                "occupied orbitals of CASSCF wavefunctions."
+            )
     if "molecular orbital energies" in sections.found:
         try:
             wfn.energies = sections.words("Molecular Orbital Energies", float, n_orbitals)
@@ -919,7 +931,8 @@ def parse_wfx(text):
         n = int(core.words("Number of EDF Primitives", int, 1)[0])
         if n == 0:
             continue
-        if (core.words("EDF Primitive Types", int, n) != 1).any():
+        # Multiwfn writes 0 instead of 1 for the s functions of its own core densities.
+        if not np.isin(core.words("EDF Primitive Types", int, n), (0, 1)).all():
             raise WfnError("The core density of the file has functions other than s.")
         core_exp = core.words("EDF Primitive Exponents", float, n)
         if (core_exp <= 0).any():

@@ -7,7 +7,7 @@ import re
 import numpy as np
 import pytest
 
-from qtaim_analyzer.wavefunction import WfnError, parse_wfn, read_wfn
+from qtaim_analyzer.wavefunction import WfnError, parse_wfn, parse_wfx, read_wfn
 
 FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
 SYSTEMS = ["h2o_631gd", "h2o_ccpvqz", "benzene", "cubane", "water_dimer", "ch2_triplet"]
@@ -724,3 +724,41 @@ def test_two_letter_labels_of_all_electron_atoms(name, old, new, symbol):
     text = text_of(name)
     assert old in text
     assert parse_wfn(text.replace(old, new, 1)).symbols[0] == symbol
+
+
+@pytest.mark.parametrize("label", ["GHOST-H 3 ", "H-Bq 3    ", "H@2  3    "])
+def test_ghost_atom_with_a_special_character_in_its_label(label):
+    """PySCF writes GHOST-H for the ghost atoms of a counterpoise calculation."""
+    text = text_of("h2o_631gd.wfn")
+    line = next(line for line in text.splitlines() if "(CENTRE  3)" in line)
+    ghost = "  " + label + line[line.index("(") :].replace("CHARGE =  1.0", "CHARGE = 0.0")
+    wfn, before = parse_wfn(text.replace(line, ghost)), parse_wfn(text)
+    assert wfn.charges.tolist() == [8.0, 1.0, 0.0]
+    assert np.array_equal(wfn.coords, before.coords)
+    assert np.array_equal(wfn.density(wfn.coords), before.density(before.coords))
+
+
+def test_core_density_with_type_zero():
+    """Multiwfn writes type 0 for the s functions of the core densities that it adds."""
+    text = text_of("gaussian_hi_ecp.wfx")
+    section = re.search(r"<EDF Primitive Types>.*?</EDF Primitive Types>", text, re.DOTALL)[0]
+    changed = text.replace(section, re.sub(r"\b1\b", "0", section))
+    assert changed != text
+    wfn, before = parse_wfx(changed), parse_wfx(text)
+    assert np.isclose(wfn.all_electrons, 54, atol=1e-6)
+    assert np.array_equal(wfn.density(wfn.coords), before.density(before.coords))
+    with pytest.raises(WfnError, match="other than s"):
+        parse_wfx(text.replace(section, re.sub(r"\b1\b", "2", section)))
+
+
+def test_wfx_without_all_occupied_orbitals():
+    """orca_2aim writes N/2 orbitals of a CASSCF singlet, so an open orbital is missing."""
+    text = text_of("h2o_def2svp.wfx")
+    declared = r"(<Number of Electrons>\s*)10"
+    assert parse_wfx(re.sub(declared, r"\g<1>10", text)).electrons == 10
+    with pytest.raises(WfnError, match="declares 11 electrons, but its orbitals hold 10"):
+        parse_wfx(re.sub(declared, r"\g<1>11", text))
+    ecp = text_of("gaussian_hi_ecp.wfx")
+    changed = re.sub(r"(<Number of Electrons>\s*)26", r"\g<1>54", ecp)
+    assert changed != ecp
+    assert parse_wfx(changed).electrons == 26  # the core electrons counted as well
