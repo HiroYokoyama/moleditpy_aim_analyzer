@@ -9,6 +9,7 @@ import os
 import numpy as np
 
 from . import PLUGIN_NAME, PLUGIN_VERSION
+from .project import stated_electrons
 from .wavefunction import BOHR_TO_ANGSTROM
 
 COLUMNS = [
@@ -93,7 +94,7 @@ def calculated_with(topology, basins=None):
     )
 
 
-def csv_header(path, version=PLUGIN_VERSION, note=""):
+def csv_header(path, version=PLUGIN_VERSION, *notes):
     """Comment lines above a table: this version, the file and who calculated it.
 
     Results from a project may come from another *version*, empty if it is unknown.
@@ -101,8 +102,7 @@ def csv_header(path, version=PLUGIN_VERSION, note=""):
     lines = [stamp(), "Source: " + " ".join(os.path.basename(path).split())]
     if version != PLUGIN_VERSION:
         lines.append(f"Calculated with {_named(version)}")
-    if note:
-        lines.append(note)
+    lines.extend(filter(None, notes))
     return "".join(f"# {line}\n" for line in lines)
 
 
@@ -166,6 +166,27 @@ def to_csv(wfn, topology):
     return out.getvalue()
 
 
+def missing_electrons_note(wfn):
+    """Warn if the orbitals do not hold the electrons that the molecule must have, or "".
+
+    orca_2aim leaves out occupied natural orbitals of a CASSCF singlet, for example.
+    """
+    held = wfn.electrons
+    stated = stated_electrons(wfn)
+    if stated is not None:  # some programs may count the core electrons as well
+        wrong = min(abs(stated - held), abs(stated - wfn.all_electrons)) > 0.05
+        reason = f"but the file states {stated:g}"
+    else:
+        wrong = abs(held - round(held)) > 0.05
+        reason = "not a whole number"
+    if not wrong:
+        return ""
+    return (
+        f"Warning: the orbitals hold {held:.2f} electrons, {reason}. The file may lack "
+        "occupied orbitals, so all values may be wrong."
+    )
+
+
 def edf_laplacian_note(topology):
     """Caveat when EDF core density contributes significantly to ∇²ρ at a BCP."""
     if not getattr(topology, "core_laplacian_at_bcp", False):
@@ -188,5 +209,5 @@ def summary(wfn, topology):
             "critical points are missing, or lie where ρ is below 10⁻⁶ (between distant "
             "molecules, inside large rings)."
         )
-    note = edf_laplacian_note(topology)
-    return f"{text}\n{note}" if note else text
+    notes = (edf_laplacian_note(topology), missing_electrons_note(wfn))
+    return "\n".join([text, *filter(None, notes)])

@@ -333,7 +333,7 @@ def test_large_core_edf_laplacian_caveat():
     note = report.edf_laplacian_note(top_large)
     assert "valence-only G" in note and "|V|/G" in note
     assert note in report.summary(large, top_large)
-    header = report.csv_header("gaussian_hi_lanl2dz.wfx", note=note)
+    header = report.csv_header("gaussian_hi_lanl2dz.wfx", "", note)
     assert note in header
     packed = project.pack(large, top_large)
     assert packed["core_laplacian_at_bcp"] is True

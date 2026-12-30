@@ -24,9 +24,19 @@ class SavedMolecule:
     cores: list = field(default_factory=list)
     all_electrons: float = 0.0
     charges: np.ndarray | None = None
+    stated_electrons: float | None = None  # by the file, if it does
 
     def missing_cores(self):
         return self.cores
+
+
+def stated_electrons(wfn):
+    """Number of electrons that the file itself states, or None."""
+    if isinstance(wfn, SavedMolecule):
+        return wfn.stated_electrons
+    if wfn.alpha_electrons is None or wfn.beta_electrons is None:
+        return None
+    return wfn.alpha_electrons + wfn.beta_electrons
 
 
 def pack(wfn, topology, basins=None):
@@ -58,6 +68,9 @@ def pack(wfn, topology, basins=None):
     charges = getattr(wfn, "charges", None)
     if charges is not None:
         data["charges"] = np.round(charges, 8).tolist()
+    stated = stated_electrons(wfn)
+    if stated is not None:
+        data["stated_electrons"] = float(stated)
     if getattr(topology, "core_laplacian_at_bcp", False):
         data["core_laplacian_at_bcp"] = True
     if basins is not None:
@@ -133,6 +146,8 @@ def unpack(data):
             raise ValueError("unexpected atoms")
         electrons = float(_numbers(data["electrons"]))
         everything = float(_numbers(data.get("all_electrons", electrons)))
+        stated = data.get("stated_electrons")
+        stated = None if stated is None else float(_numbers(stated))
         basins = None
         if data.get("basins") is not None:
             saved = data["basins"]
@@ -148,7 +163,7 @@ def unpack(data):
     except (KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError(f"damaged results: {exc}") from exc
     return (
-        SavedMolecule(symbols, coords, electrons, cores, everything, charges),
+        SavedMolecule(symbols, coords, electrons, cores, everything, charges, stated),
         Topology(points, n_nuclei, _version(data.get("version")), core_lap),
         basins,
     )

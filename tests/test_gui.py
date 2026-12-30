@@ -629,6 +629,45 @@ def test_core_electrons_of_a_wfx_file_are_named(context, qapp):
     assert "lacks" not in window.status.text()
 
 
+@pytest.mark.parametrize(
+    "name, change, reason",
+    [
+        ("h2o_def2svp.wfn", None, "9.50 electrons, not a whole number"),
+        ("h2o_def2svp.wfx", None, "9.50 electrons, but the file states 10"),
+        ("h2o_def2svp.wfx", "whole", "9.00 electrons, but the file states 10"),
+    ],
+)
+def test_missing_electrons_are_named(
+    context, qapp, tmp_path, monkeypatch, name, change, reason
+):
+    """As in files of CASSCF singlets from orca_2aim, which lack occupied orbitals."""
+    read = plugin.gui.read_wfn
+
+    def incomplete(path):
+        wfn = read(path)
+        wfn.occupations = wfn.occupations.copy()
+        wfn.occupations[-1] = 1.0 if change else 1.5
+        return wfn
+
+    open_file(context, os.path.join(FOLDER, name))
+    window = context.windows[plugin.WINDOW_ID]
+    assert "Warning" not in window.file_label.text()
+    monkeypatch.setattr(plugin.gui, "read_wfn", incomplete)
+    window.load_file(os.path.join(FOLDER, name))
+    assert reason in window.file_label.text()
+    calculate_and_wait(window, qapp)
+    assert reason in window.status.text()
+    target = tmp_path / "points.csv"
+    monkeypatch.setattr(
+        plugin.gui.QFileDialog, "getSaveFileName", lambda *_: (str(target), "")
+    )
+    window.export_csv()
+    assert reason in target.read_text(encoding="utf-8").split("\nName,")[0]
+    state = json.loads(json.dumps(context.save()))
+    window = reload(context, qapp, state, context.current_molecule)
+    assert reason in window.status.text()
+
+
 def test_escape_ends_like_close(context, qapp):
     """Esc calls reject(), which does not always lead to a closeEvent."""
     window = open_and_wait(context, qapp, "h2o_631gd.wfn")
