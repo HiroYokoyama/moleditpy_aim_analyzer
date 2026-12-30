@@ -4,9 +4,10 @@ import os
 import numpy as np
 import pytest
 
-from qtaim_analyzer import report
+from qtaim_analyzer import project, report
+from qtaim_analyzer.basins import Basins
 from qtaim_analyzer.topology import analyze
-from qtaim_analyzer.wavefunction import read_wfn
+from qtaim_analyzer.wavefunction import Wavefunction, read_wfn
 
 FOLDER = os.path.join(os.path.dirname(__file__), "sample_outputs")
 
@@ -233,7 +234,7 @@ def test_ecp_without_core_density():
         large = read_wfn(os.path.join(FOLDER, name))
         incomplete = analyze(large)
         assert not incomplete.complete
-        assert "not 1" in report.summary(large, incomplete)
+        assert "The density has no maximum at I2" in report.summary(large, incomplete)
 
 
 def test_li2_non_nuclear_attractor_and_pyrene_cation():
@@ -438,7 +439,7 @@ def test_ecp_enclosed_by_ligand_shell_topology():
         coeffs,
         occ,
     )
-    exclude, capture = top_mod._ecp_radii(wfn)
+    exclude, capture, _ = top_mod._ecp_radii(wfn)
     assert 0.55 <= exclude[0] < 0.90 and 0.55 <= capture[0] < 0.90
     top = analyze(wfn)
     assert top.complete
@@ -478,3 +479,60 @@ def test_bond_path_close_to_shifted_h_max_no_overshoot_or_drop(oh):
     o_half, h_half = bcp.paths
     assert (np.diff(o_half[:, 2]) <= 1e-12).all()
     assert (np.diff(h_half[:, 2]) >= -1e-12).all()
+
+
+def test_atom_without_a_density_maximum_is_named():
+    """BiH3 with a large-core potential: H-H "bonds" on the hollow shell of Bi."""
+    wfn = load("gamess_bih3_sbkjc")
+    found = analyze(wfn)
+    assert found.euler == 1 and found.hollow == (0,) and not found.complete
+    text = report.summary(wfn, found)
+    assert "no maximum at Bi1" in text and "consistent" not in text
+    assert "no maximum at Bi1" in " ".join(report.point_notes(wfn, found))
+    assert "core electrons of Bi1" in " ".join(report.file_notes(wfn))
+    _, restored, _ = project.unpack(project.pack(wfn, found))
+    assert restored.hollow == (0,) and not restored.complete
+    for name in ("h2o_631gd", "ch2_triplet"):
+        assert analyze(load(name)).hollow == ()
+
+
+def test_equivalent_points_missed_by_the_coarse_grid():
+    """A made-up density on a centered cube, where that grid finds 3 of 6 cage points."""
+    corners = np.array(
+        [[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], dtype=float
+    )
+    places = np.vstack([np.zeros(3), corners])
+    exponents = np.repeat([4.0, 0.036, 0.29], 9)
+    scale = (2 * exponents / np.pi) ** 0.75
+    orbitals = [np.r_[np.eye(9)[k], np.zeros(18)] for k in range(9)]
+    orbitals.append(
+        np.r_[np.zeros(9), 0.51, np.full(8, 0.69), -0.54, np.full(8, 0.1)]
+    )
+    for x in corners.T:
+        orbitals.append(np.r_[np.zeros(9), 0, 0.3 * x, 0, 0.1 * x])
+    orbitals.append(np.r_[np.zeros(9), 0, 0.3 * corners.prod(axis=1), np.zeros(9)])
+    wfn = Wavefunction(
+        ["Li"] * 9, 3.82 * places, [3.0] * 9, np.tile(np.arange(9), 3), [1] * 27,
+        exponents, np.array(orbitals) * scale, [2.0] * 10 + [1.0] * 3 + [2.0],
+    )  # fmt: skip
+    assert analyze(wfn).counts == (9, 20, 18, 6)
+
+
+def test_ghost_atoms_have_no_values_in_the_table_of_atoms():
+    wfn = load("water_counterpoise")
+    basins = Basins(np.zeros(7), np.zeros(7), np.zeros(7), None)
+    rows = report.atom_rows(wfn, basins)
+    assert rows[0] == ["Bq1 (ghost)", "", "", "", ""]
+    assert rows[3][:2] == ["O4", "0.0000"] and len(rows) == 7
+
+
+def test_incomplete_set_is_named_in_the_csv_file():
+    wfn = load("h2o_631gd")
+    found = analyze(wfn)
+    assert report.point_notes(wfn, found) == ("", "")
+    del found.points[0]
+    head = report.csv_header(
+        "C:\\work\\a.wfn", report.PLUGIN_VERSION, *report.point_notes(wfn, found)
+    )
+    assert "# Poincaré–Hopf: n − b + r − c = 2, not 1" in head
+    assert "# Source: a.wfn\n" in head

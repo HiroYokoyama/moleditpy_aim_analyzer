@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import ntpath
 import os
+import re
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
@@ -54,12 +56,17 @@ _LAYERS = {
 _SIDES = ("x_low", "x_high", "y_low", "y_high")
 
 
-def with_ending(window, path, ending):
-    """*path* with *ending* if it has none, as not every file dialog adds it.
+CSV_ENDINGS = (".csv", ".txt", ".tsv", ".dat")
+
+
+def with_ending(window, path, ending, known):
+    """*path* with *ending* if it has none of the *known* ones.
+
+    Not every file dialog adds it, and the 1.5 of "water_1.5" is none.
 
     Empty if that file exists and the user keeps it.
     """
-    if os.path.splitext(path)[1]:
+    if os.path.splitext(path)[1].lower() in known:
         return path
     path += ending
     if not os.path.exists(path):
@@ -67,7 +74,7 @@ def with_ending(window, path, ending):
     answer = QMessageBox.question(
         window,
         "QTAIM Analyzer",
-        f"{os.path.basename(path)} exists already. Replace it?",
+        f"{ntpath.basename(path)} exists already. Replace it?",
     )
     return path if answer == QMessageBox.StandardButton.Yes else ""
 
@@ -295,6 +302,7 @@ class MapWindow(QDialog):
         self._automatic = [0.0, 0.0, 0.0, 0.0]
         self._drawn_window = None
         self.title = ""
+        self._drawn_plane = None  # atoms and offset of the map that is shown
         self.setWindowTitle("QTAIM 2D Map")
         self.resize(860, 860)
         layout = QVBoxLayout(self)
@@ -417,6 +425,7 @@ class MapWindow(QDialog):
         for combo in self.atoms:
             combo.currentIndexChanged.connect(self._new_plane)
         self.offset.valueChanged.connect(self._show_automatic)
+        self.offset.valueChanged.connect(lambda _: self._tell_about_ranges())
         self.set_atoms(section.default_atoms(owner.wfn.coords, self._charges()))
         self._show_automatic()
         if owner.selected_point() is not None:
@@ -513,6 +522,9 @@ class MapWindow(QDialog):
         plane = section.plane_through(*coords[atoms], offset=offset)
         return atoms, plane, self.owner.settings["map_margin"] / BOHR_TO_ANGSTROM
 
+    def _chosen_plane(self):
+        return [combo.currentIndex() for combo in self.atoms], self.offset.value()
+
     def _show_automatic(self, *_):
         """Show what is used for the fields that are empty."""
         coords = self.owner.wfn.coords
@@ -589,6 +601,11 @@ class MapWindow(QDialog):
             text = "The horizontal or vertical range is empty and is not used."
         elif not self._values_are_valid():
             text = "The range of the values is empty; the automatic one is used."
+        elif self.section is not None and self._chosen_plane() != self._drawn_plane:
+            text = (
+                f"The map still shows the {self.title}. Press Draw Map to calculate the "
+                "chosen plane."
+            )
         elif self.section is not None and self._window() != self._drawn_window:
             text = "Press Draw Map to calculate the chosen part with all grid points."
         elif self.section is not None and self.section.plane.arbitrary:
@@ -633,11 +650,26 @@ class MapWindow(QDialog):
                 wfn, plane, atoms, margin, size, progress, short, window
             )
 
-        self.owner.start(wfn, work, lambda done: self.take(done, title, window), self)
+        chosen = self._chosen_plane()
 
-    def take(self, done, title, window=None):
+        def deliver(done):
+            self.take(done, title, window, chosen)
+
+        self.owner.start(wfn, work, deliver, self)
+
+    def forget(self):
+        """Drop the map, whose wavefunction file has changed."""
+        self.section = self._picture = self._drawn_plane = None
+        self.csv_button.setEnabled(False)
+        self.image_button.setEnabled(False)
+        self.figure.clear()
+        self.canvas.draw_idle()
+        self._tell_about_ranges()
+
+    def take(self, done, title, window=None, plane=None):
         """Show a finished calculation."""
         self.section, self.title, self._picture = done, title, None
+        self._drawn_plane = self._chosen_plane() if plane is None else plane
         self._drawn_window = (None,) * 4 if window is None else window
         self.csv_button.setEnabled(True)
         self.image_button.setEnabled(True)
@@ -794,10 +826,15 @@ class MapWindow(QDialog):
         base = os.path.splitext(self.owner.path)[0]
         name = "map" if ending == ".csv" else self.owner.settings["map_quantity"]
         start = f"{base}_{name}{ending}"
-        path, _ = QFileDialog.getSaveFileName(self, caption, start, kinds)
+        path, kind = QFileDialog.getSaveFileName(self, caption, start, kinds)
         if not path:
             return
-        path = with_ending(self, path, ending)
+        known = CSV_ENDINGS
+        if ending != ".csv":  # the chosen kind, and whatever Matplotlib can write
+            chosen = re.search(r"\*(\.\w+)", kind or "")
+            ending = chosen.group(1) if chosen else ending
+            known = ["." + k for k in self.canvas.get_supported_filetypes()]
+        path = with_ending(self, path, ending, known)
         if not path:
             return
         try:
@@ -813,8 +850,12 @@ class MapWindow(QDialog):
     def export_csv(self):
         if self.section is None:
             return
-        warning = report.missing_electrons_note(self.owner.wfn)
-        header = report.csv_header(self.owner.path, report.PLUGIN_VERSION, warning)
+        header = report.csv_header(
+            self.owner.path,
+            report.PLUGIN_VERSION,
+            f"Map: {self.title}",
+            *report.file_notes(self.owner.wfn),
+        )
         content = header + section.to_csv(self.section)
 
         def write(path):

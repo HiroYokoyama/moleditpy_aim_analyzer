@@ -73,6 +73,8 @@ def pack(wfn, topology, basins=None):
         data["stated_electrons"] = float(stated)
     if getattr(topology, "core_laplacian_at_bcp", False):
         data["core_laplacian_at_bcp"] = True
+    if topology.hollow:
+        data["hollow"] = [int(k) for k in topology.hollow]
     if basins is not None:
         shared = basins.delocalization
         data["basins"] = {
@@ -124,6 +126,9 @@ def unpack(data):
         core_lap = data.get("core_laplacian_at_bcp", False)
         if not isinstance(core_lap, bool):
             raise TypeError("unexpected core_laplacian_at_bcp")
+        hollow = tuple(int(k) for k in data.get("hollow", ()))
+        if any(not 0 <= k < len(symbols) for k in hollow):
+            raise ValueError("unexpected atoms")
         points = []
         for item in data["points"]:
             if item["kind"] not in _KINDS:
@@ -164,6 +169,6 @@ def unpack(data):
         raise ValueError(f"damaged results: {exc}") from exc
     return (
         SavedMolecule(symbols, coords, electrons, cores, everything, charges, stated),
-        Topology(points, n_nuclei, _version(data.get("version")), core_lap),
+        Topology(points, n_nuclei, _version(data.get("version")), core_lap, hollow),
         basins,
     )
