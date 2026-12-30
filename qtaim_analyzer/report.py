@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
-import os
+import ntpath
 
 import numpy as np
 
@@ -25,10 +25,14 @@ SMALLEST_PAIR = 0.01
 
 
 def atom_rows(wfn, basins):
-    """The cells of the table of atoms."""
+    """The cells of the table of atoms; ghost atoms have no basin and no values."""
     localization = basins.localization
+    charges = getattr(wfn, "charges", None)
+    ghosts = set() if charges is None else set(np.flatnonzero(charges <= 0))
     return [
-        [
+        [f"{atom_label(wfn, a)} (ghost)", "", "", "", ""]
+        if a in ghosts
+        else [
             atom_label(wfn, a),
             f"{basins.electrons[a]:.4f}",
             f"{basins.charges[a]:+.4f}",
@@ -99,7 +103,7 @@ def csv_header(path, version=PLUGIN_VERSION, *notes):
 
     Results from a project may come from another *version*, empty if it is unknown.
     """
-    lines = [stamp(), "Source: " + " ".join(os.path.basename(path).split())]
+    lines = [stamp(), "Source: " + " ".join(ntpath.basename(path).split())]
     if version != PLUGIN_VERSION:
         lines.append(f"Calculated with {_named(version)}")
     lines.extend(filter(None, notes))
@@ -187,6 +191,19 @@ def missing_electrons_note(wfn):
     )
 
 
+def missing_cores_note(wfn):
+    """Name the atoms whose core electrons are not in the file, or ""."""
+    cores = wfn.missing_cores()
+    if not cores:
+        return ""
+    names = ", ".join(atom_label(wfn, k) for k in cores)
+    return (
+        f"The file lacks the core electrons of {names} (effective core "
+        "potential): values near these atoms are unreliable. A .wfx file "
+        "written by Gaussian includes them."
+    )
+
+
 def edf_laplacian_note(topology):
     """Caveat when EDF core density contributes significantly to ∇²ρ at a BCP."""
     if not getattr(topology, "core_laplacian_at_bcp", False):
@@ -204,10 +221,44 @@ def summary(wfn, topology):
     if topology.complete:
         text += "Poincaré–Hopf: n − b + r − c = 1, consistent."
     else:
-        text += (
-            f"Poincaré–Hopf: n − b + r − c = {topology.euler}, not 1: "
-            "critical points are missing, or lie where ρ is below 10⁻⁶ (between distant "
-            "molecules, inside large rings)."
-        )
+        text += incomplete_note(wfn, topology)
     notes = (edf_laplacian_note(topology), missing_electrons_note(wfn))
     return "\n".join([text, *filter(None, notes)])
+
+
+def incomplete_note(wfn, topology):
+    """Why the set of critical points cannot be trusted as a whole, or ""."""
+    if topology.hollow:
+        names = ", ".join(atom_label(wfn, k) for k in topology.hollow)
+        return (
+            f"The density has no maximum at {names}, as its core electrons are not in the "
+            "file. Bonds to this atom cannot be found, and points around it, also bonds "
+            "between its neighbors, are artifacts."
+        )
+    if topology.complete:
+        return ""
+    if topology.euler == 1:
+        return (
+            "Poincaré–Hopf: n − b + r − c = 1, but there is a cage point without ring "
+            "points: critical points are missing."
+        )
+    return (
+        f"Poincaré–Hopf: n − b + r − c = {topology.euler}, not 1: "
+        "critical points are missing, or lie where ρ is below 10⁻⁶ (between distant "
+        "molecules, inside large rings)."
+    )
+
+
+def file_notes(wfn):
+    """Warnings about the wavefunction for the head of a CSV file."""
+    return missing_cores_note(wfn), missing_electrons_note(wfn)
+
+
+def point_notes(wfn, topology):
+    """The same about the critical points."""
+    return incomplete_note(wfn, topology), edf_laplacian_note(topology)
+
+
+def basin_notes(wfn, basins):
+    """The same about the basins."""
+    return (basin_summary(basins, wfn.all_electrons),)

@@ -27,6 +27,8 @@ _SAME_POINT = 0.01
 _MIN_DENSITY = 1e-6
 _PAIR_RANGE = 12.0
 _TRIPLE_RANGE = 7.0
+_FINE_GRID = 0.4  # bohr, for the last search
+_TOGETHER = 20000
 
 
 @dataclass
@@ -81,6 +83,8 @@ class Topology:
     n_nuclei: int
     version: str = PLUGIN_VERSION  # that calculated it; empty if unknown
     core_laplacian_at_bcp: bool = False
+    #: Atoms where the density has no maximum, as their core electrons are not known.
+    hollow: tuple = ()
 
     def of_kind(self, kind):
         return [p for p in self.points if p.kind == kind]
@@ -101,8 +105,10 @@ class Topology:
 
     @property
     def complete(self):
-        return self.euler == 1 and (
-            not self.of_kind("CCP") or bool(self.of_kind("RCP"))
+        return (
+            self.euler == 1
+            and not self.hollow
+            and (not self.of_kind("CCP") or bool(self.of_kind("RCP")))
         )
 
     def belongs_to(self, wfn):
@@ -187,14 +193,16 @@ def _ecp_radii(wfn):
 
     Without core electrons in the file, an ECP atom has a density hole or valence shell
     around its nucleus; stationary points inside that shell are artifacts, and bond paths
-    end at the outer falling sphere when one exists.
+    end at the outer falling sphere when one exists. Where none does, the capture radius
+    is zero; the numbers of these atoms are the third result.
     """
     real = np.flatnonzero(wfn.charges > 0)
     exclude = np.zeros(len(real))
     capture = np.zeros(len(real))
     missing = set(wfn.missing_cores())
+    hollow = []
     if not missing:
-        return exclude, capture
+        return exclude, capture, ()
     unit = _directions(64)
     trial = np.arange(0.05, 3.05, 0.05)
     coords = wfn.coords[real]
@@ -224,7 +232,8 @@ def _ecp_radii(wfn):
             capture[row] = max(_NUCLEUS_RADIUS, float(trial[cap_idx]))
         else:
             exclude[row] = max(_NUCLEUS_RADIUS, 1.05 * float(trial[shell]))
-    return exclude, capture
+            hollow.append(int(atom))
+    return exclude, capture, tuple(hollow)
 
 
 def _merge(wfn, maxima, known, new, exclude=None):
@@ -309,6 +318,23 @@ def _grid_seeds(coords, spacing=0.8, margin=2.0):
     grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
     nearest = np.min([np.linalg.norm(grid - c, axis=1) for c in coords], axis=0)
     return grid[(nearest < 5.0) & (nearest > 0.5)]
+
+
+def _near_stationary(wfn, points, reach):
+    """Those of *points* whose first Newton step is not longer than *reach*.
+
+    One evaluation each leaves few points of a fine grid for the full search.
+    """
+    kept = []
+    for start in range(0, len(points), _TOGETHER):
+        part = points[start : start + _TOGETHER]
+        rho, grad, hess, _ = wfn.derivatives(part)
+        values, vectors = np.linalg.eigh(hess)
+        along = np.einsum("nji,nj->ni", vectors, grad)
+        step = along / np.maximum(np.abs(values), 1e-12)
+        short = np.linalg.norm(step, axis=1) <= reach
+        kept.append(part[short & (rho > _MIN_DENSITY)])
+    return np.concatenate(kept) if kept else np.zeros((0, 3))
 
 
 def _classify(wfn, positions):
@@ -460,7 +486,7 @@ def analyze(wfn, progress=None):
     n_nuclei = int(real.sum())
     advance = stage("Searching between the atoms...")
     nuclear = _nuclear_maxima(wfn)
-    exclude, capture = _ecp_radii(wfn)
+    exclude, capture, hollow = _ecp_radii(wfn)
     seeds = np.vstack([_atom_seeds(wfn.coords), _ghost_seeds(wfn)])
     positions = _merge(wfn, nuclear, [], _newton(wfn, seeds, advance), exclude)
     points = _classify(wfn, positions)
@@ -482,6 +508,12 @@ def analyze(wfn, progress=None):
         found = _newton(wfn, seeds, advance)
         positions = _merge(wfn, nuclear, positions, found, exclude)
         points = _classify(wfn, positions)
+    if not Topology(points, n_nuclei).complete:
+        advance = stage("Searching on a finer grid...")
+        seeds = _near_stationary(wfn, _grid_seeds(wfn.coords, _FINE_GRID), _FINE_GRID)
+        found = _newton(wfn, seeds, advance)
+        positions = _merge(wfn, nuclear, positions, found, exclude)
+        points = _classify(wfn, positions)
     points.sort(key=lambda p: -p.rho)  # numbers the maxima as in the final order
     _bond_paths(wfn, nuclear, points, stage("Following the bond paths..."), capture)
     order = list(KIND_NAMES)
@@ -492,5 +524,8 @@ def analyze(wfn, progress=None):
         prefix = "NNA" if point.kind == "NCP" else point.kind
         point.name = f"{prefix}{numbers[point.kind]}"
     return Topology(
-        points, n_nuclei, core_laplacian_at_bcp=_core_laplacian_at_bcp(wfn, points)
+        points,
+        n_nuclei,
+        core_laplacian_at_bcp=_core_laplacian_at_bcp(wfn, points),
+        hollow=hollow,
     )

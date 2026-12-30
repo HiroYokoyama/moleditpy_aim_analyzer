@@ -91,6 +91,8 @@ Primitives with `a r^2 > 40` at every point of a batch are skipped.
 2. **Rings:** midway between any two ring critical points found, and at their mean. Cage
    points lie there.
 3. **Grid:** only if the set is still incomplete, a 0.8 bohr grid over the molecule.
+4. **Finer grid:** if it is incomplete even then, a 0.4 bohr grid, of which only the points whose first
+   Newton step is at most 0.4 bohr are followed.
 
 Step 1 also starts at every ghost atom and 0.02 to 0.3 bohr around it, and step 3 on more
 directions up to 0.5 bohr. In a counterpoise calculation the functions of a ghost oxygen make a
@@ -114,7 +116,11 @@ The numbers of an isolated molecule satisfy the Poincaré–Hopf relation
 n - b + r - c = 1
 ```
 
-The window shows whether they do. If not, critical points are missing or lie where ρ is below
+Without its core electrons, a heavy atom can have a hollow density without any maximum. The relation can
+then hold by chance, as in BiH₃ with a large-core potential, where three points between the hydrogens
+look like bonds. The window names such atoms and does not call the set consistent.
+
+The window shows whether the relation holds. If not, critical points are missing or lie where ρ is below
 10⁻⁶, as between molecules more than about 7 Å apart or in the middle of a large ring. The relation is
 necessary, not sufficient: a missing bond *and* ring point cancel.
 
@@ -234,9 +240,14 @@ limits and what was not covered.
 ## 7. Drawing and the timer
 
 The host clears its 3D view on every redraw and does not notify plugins. While the window is
-open with a file, a timer looks every 0.25 s whether the actors of the molecule were
-replaced, and draws the overlay again if so. It starts when a file is loaded and stops when
-the window closes. If the host shows another molecule, the results are cleared.
+open with a file, a timer looks every 0.25 s whether actors of the molecule or
+of this window were removed or replaced, and draws the overlay again if so. Actors that others add do not
+count, or two analyzers would draw in turn without end. The timer starts when a file is loaded and stops when
+the window closes.
+
+If the host shows another molecule, moved atoms or another `.wfn`/`.wfx` file, even one with the same
+geometry, the overlay is hidden and the status says why. The results stay in memory and come back with
+their molecule and file.
 
 ### Opening a file
 
@@ -245,12 +256,21 @@ A file opened by the user becomes a new document, in the order of the host's own
 handlers of all plugins; `opening` keeps this window from closing itself. While the host opens a
 project there is no reset, because it would empty that project.
 
+The menu entry loads the file that the host shows already, unless the window has it. The molecule of the host
+stays if its geometry is that of the file, and becomes the first undo state if there are no undo steps yet.
+Otherwise the file is opened as a new document, so the user is asked first.
+
+A file that was written again is noticed by its SHA-256 digest before each calculation. It is read again and the
+results of its old content are removed.
+
 ### Results in the project file
 
 `project.py` turns the critical points, bond paths and atom positions into plain numbers for
 the project file and back. The wavefunction itself is not saved, so **Calculate** reads the
 `.wfn` file again. Basins are saved with their table values, not their surfaces. The saved results are shown only if their atoms match the molecule of the
-project within 0.01 Å; damaged ones are ignored and the file is opened instead. They
+project within 0.01 Å; damaged ones are ignored and the file is opened instead. The
+file beside the project comes before the one at the stored path. If it cannot be used, the entry of the
+project is kept and saved again. The results
 note the plugin version that calculated them, which goes into exported CSV files. Raise
 `FORMAT` when the layout changes.
 
