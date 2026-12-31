@@ -120,6 +120,18 @@ ELF が表すのは局在の度合いで、電子の数ではありません。�
 
 どの量もエネルギーではありません。相互作用の強さを論じるときは、相互作用エネルギーも計算してください。
 
+## リポジトリ
+
+ソースコード、サンプルファイル、Multiwfn との比較は各リポジトリにあります。不具合は、そこの Issue で報告できます。
+
+- [QTAIM Analyzer](https://github.com/HiroYokoyama/moleditpy_qtaim_analyzer)
+- [NCI Analyzer](https://github.com/HiroYokoyama/moleditpy_nci_analyzer)
+- [IGMH Analyzer](https://github.com/HiroYokoyama/moleditpy_igmh_analyzer)
+- [ESP Analyzer](https://github.com/HiroYokoyama/moleditpy_esp_analyzer)
+- [ELF Analyzer](https://github.com/HiroYokoyama/moleditpy_elf_analyzer)
+- [Fukui Function Analyzer](https://github.com/HiroYokoyama/moleditpy_fukui_analyzer)
+- [WFN/WFX Opener](https://github.com/HiroYokoyama/moleditpy_wfn_opener)
+
 ## 参考文献
 
 1. R. F. W. Bader, *Chem. Rev.* **1991**, 91, 893. [doi:10.1021/cr00005a013](https://doi.org/10.1021/cr00005a013)
