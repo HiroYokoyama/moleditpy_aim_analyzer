@@ -23,6 +23,18 @@ The links in the last column open the plugin in the Plugin Explorer, which has t
 Values are in atomic units unless another unit is given. The numbers below come from the sample
 files of the plugins.
 
+## Contents
+
+- [1. QTAIM: bonds from the topology of the density](#1-qtaim-bonds-from-the-topology-of-the-density)
+- [2. NCI: weak interactions in the whole system](#2-nci-weak-interactions-in-the-whole-system)
+- [3. IGMH: interactions between chosen fragments](#3-igmh-interactions-between-chosen-fragments)
+- [4. ESP: what an approaching molecule feels](#4-esp-what-an-approaching-molecule-feels)
+- [5. ELF: where electrons are localized](#5-elf-where-electrons-are-localized)
+- [6. Fukui functions: where a molecule reacts](#6-fukui-functions-where-a-molecule-reacts)
+- [7. Using them together](#7-using-them-together)
+- [Repositories](#repositories)
+- [References](#references)
+
 ## 1. QTAIM: bonds from the topology of the density
 
 ![Cubane: critical points and bond paths](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/qtaim_analyzer.png)
