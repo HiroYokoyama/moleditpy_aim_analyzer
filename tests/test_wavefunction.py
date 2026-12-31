@@ -1,6 +1,7 @@
 """The density and its derivatives, against ORCA's and Gaussian's own results."""
 
 import csv
+import gzip
 import os
 import re
 
@@ -797,3 +798,43 @@ def test_missing_cores_takes_few_nuclei_at_a_time(monkeypatch):
     monkeypatch.setattr(wavefunction, "_NUCLEI", 3)
     assert wfn.missing_cores() == [0]
     assert sizes == [3, 1]
+
+
+@pytest.mark.parametrize(
+    "name", ["benzene.wfn", "gdcl3_ecp.wfn.gz", "gaussian_hi_ecp.wfx", "ch2_triplet.wfn"]
+)
+def test_blocks_give_the_values_of_single_points(name, tmp_path):
+    path = os.path.join(FOLDER, name)
+    if name.endswith(".gz"):
+        with gzip.open(path, "rt", encoding="utf-8") as handle:
+            text = handle.read()
+        path = str(tmp_path / name[:-3])
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+    wfn = read_wfn(path)
+    low = wfn.coords.min(axis=0) - 2.0
+    # Near the nuclei, and so far away that nearly all functions are left out.
+    for start in (low, wfn.coords[0], low - 40.0):
+        axes = [start[i] + 0.3 * np.arange(n) for i, n in enumerate((8, 5, 3))]
+        points = wavefunction.block_points(*axes)
+        expected = wfn.derivatives(points)
+        for new, old in zip(wfn.block_derivatives(*axes), expected):
+            assert np.allclose(new, old, rtol=1e-9, atol=1e-11 * (1 + abs(old).max()))
+        assert np.allclose(wfn.block_density(*axes), expected[0], rtol=1e-9, atol=1e-12)
+
+
+def test_blocks_cover_a_grid_once_and_can_be_cancelled():
+    seen = np.zeros((17, 8, 9), dtype=int)
+    fractions = []
+
+    def job(block):
+        seen[block] += 1
+
+    assert wavefunction.evaluate_blocks(seen.shape, job, fractions.append)
+    assert (seen == 1).all()
+    assert fractions == sorted(fractions) and fractions[-1] == 1.0
+    assert not wavefunction.evaluate_blocks(seen.shape, job, cancelled=lambda: True)
+    assert not wavefunction.evaluate_blocks(seen.shape, lambda block: False)
+    assert (seen == 1).all()
+    with pytest.raises(ZeroDivisionError):
+        wavefunction.evaluate_blocks(seen.shape, lambda block: 1 / 0)

@@ -59,7 +59,12 @@ def _open_window(context, auto_load=False):
     window.raise_()
     window.activateWindow()
     current = _current_wfn_file(context) if auto_load else None
-    if current and (window.wfn is None or not same_path(current, window.path)):
+    if current and (
+        window.wfn is None
+        or not any(
+            p and same_path(current, p) for p in (window.path, window.results_for)
+        )
+    ):
         window.load_current(current)
     return window
 

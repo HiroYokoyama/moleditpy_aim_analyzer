@@ -31,11 +31,19 @@ from PySide6.QtWidgets import (
 from . import PLUGIN_NAME, PLUGIN_VERSION, project, report, settings
 from .basins import integrate
 from .map_window import CSV_ENDINGS, MapWindow, with_ending
+from .results import (
+    Results,
+    is_result_file,
+    load_results,
+    save_results,
+)
+from .results_button import ResultsButton
 from .settings_window import DrawingSettingsDialog, no_default_button
 from .topology import analyze
 from .wavefunction import BOHR_TO_ANGSTROM, WfnError, read_wfn
 
 _LOG = logging.getLogger(__name__)
+_RESULTS = "QTAIM Analyzer"
 _LAYERS = {"BCP": "Bond", "RCP": "Ring", "CCP": "Cage", "paths": "Bond paths"}
 _ACTORS = [
     *(
@@ -275,6 +283,7 @@ class AimDialog(QDialog):
         self.opening = False  # the reset of the document comes from this window
         self._atoms_next = False  # integrate as soon as the search has ended
         self.path = ""
+        self.results_for = None  # the file that the host had open with these results
         self._worker = None
         self._progress = None
         self.settings = settings.load_settings()
@@ -373,6 +382,10 @@ class AimDialog(QDialog):
         self.map_button.setEnabled(False)
         self.map_button.clicked.connect(self.open_map)
         bottom.addWidget(self.map_button)
+        self.results_button = ResultsButton(
+            self, "QTAIM Analyzer", "qtaim", self.load_saved, self._say
+        )
+        bottom.addWidget(self.results_button)
         self.unselect_button = QPushButton("Unselect")
         self.unselect_button.setToolTip(
             "Remove the mark of the selected critical point"
@@ -544,7 +557,10 @@ class AimDialog(QDialog):
         """The Wavefunction in *path*, or None after telling the user why not."""
         try:
             digest = file_digest(path)
-            wfn = read_wfn(path)
+            if is_result_file(path):
+                wfn, _ = self._read_results(path)
+            else:
+                wfn = read_wfn(path)
             wfn.file_digest = digest
             return wfn
         except (OSError, WfnError, ValueError) as exc:
@@ -553,6 +569,63 @@ class AimDialog(QDialog):
                 self, "QTAIM Analyzer", f"Could not read the file:\n{exc}"
             )
             return None
+
+    def is_busy(self):
+        return self._worker is not None
+
+    def results_writer(self):
+        """A function that saves the present results to a path, or None."""
+        wfn, topology, basins = self.wfn, self.topology, self.basins
+        if wfn is None or topology is None:
+            return None
+
+        def write(path):
+            source = wfn
+            if isinstance(wfn, project.SavedMolecule):  # from a project
+                source = read_wfn(self.path)
+                if not topology.belongs_to(source):
+                    raise WfnError("The wavefunction file holds something else by now.")
+            data = {"results": project.pack(source, topology, basins)}
+            results = Results({"wfn": source}, data=data, version=PLUGIN_VERSION)
+            save_results(path, _RESULTS, results)
+            if self.wfn is source and same_path(path, self.path):
+                source.file_digest = file_digest(path)
+
+        return write
+
+    @staticmethod
+    def _read_results(path):
+        """(Wavefunction, (Topology, Basins or None)) of a result file."""
+        saved = load_results(path, _RESULTS)
+        _, topology, basins = project.unpack(saved.data.get("results"))
+        if not topology.belongs_to(saved.wfn):
+            raise WfnError("The result file is damaged.")
+        return saved.wfn, (topology, basins)
+
+    def load_saved(self, path):
+        """Show a result file; the host keeps its document if it has the molecule."""
+        if self._worker is not None:
+            self.status.setText("A calculation is still running.")
+            return False
+        try:
+            digest = file_digest(path)
+            wfn, results = self._read_results(path)
+            wfn.file_digest = digest
+        except (OSError, ValueError, MemoryError) as exc:
+            _LOG.warning("QTAIM Analyzer: reading %s failed: %s", path, exc)
+            QMessageBox.critical(
+                self, "QTAIM Analyzer", f"Could not read the file:\n{exc}"
+            )
+            return False
+        present = self.context.current_molecule
+        if present is not None and not same_geometry(build_molecule(wfn), present):
+            present = None
+        if not self._load(wfn, path, present, present is None):
+            return False
+        topology, basins = results
+        self.atoms_check.setChecked(basins is not None)
+        self.show_result(topology, basins)
+        return True
 
     def load_file(self, path, expected=None, new_document=True):
         """Read *path* and show its molecule. Calculate starts the search.
@@ -644,6 +717,9 @@ class AimDialog(QDialog):
         self.close_map()
         self.clear_overlay()
         self.wfn, self.path = wfn, path
+        # The host may still show the wavefunction file; the results belong to it.
+        opened = self.context.get_current_file()
+        self.results_for = opened if is_result_file(path) else None
         self._unread = None
         self._forget_results()
         self.points_check.setChecked(True)
@@ -683,7 +759,9 @@ class AimDialog(QDialog):
         the geometry tells. Another file may hold the same geometry.
         """
         opened = self.context.get_current_file()
-        if is_wfn_path(opened) and not same_path(opened, self.path):
+        if is_wfn_path(opened) and not any(
+            p and same_path(opened, p) for p in (self.path, self.results_for)
+        ):
             return (
                 f"MoleditPy shows {ntpath.basename(opened)} now, but these results belong "
                 f"to {ntpath.basename(self.path)}, so nothing is drawn. Choose QTAIM "
@@ -997,9 +1075,7 @@ class AimDialog(QDialog):
             version = self.basins.version
             notes = report.basin_notes(self.wfn, self.basins)
         text = (
-            report.csv_header(
-                self.path, version, *notes, *report.file_notes(self.wfn)
-            )
+            report.csv_header(self.path, version, *notes, *report.file_notes(self.wfn))
             + text
         )
         title = "Export " + self.tabs.tabText(self.tabs.currentIndex())
