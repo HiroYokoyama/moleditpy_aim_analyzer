@@ -7,14 +7,16 @@ density. Six MoleditPy plugins read it, each to answer another question. This pa
 they show and how to read it. For the choice of a plugin, writing the file and the settings, see
 the [Wavefunction Analysis guide](https://github.com/HiroYokoyama/moleditpy-plugins/wiki/Wavefunction-Analysis) in the wiki.
 
-| Question | Quantity | Plugin |
-| :--- | :--- | :--- |
-| Which atoms are bonded, and how? | Critical points of ρ | QTAIM Analyzer |
-| Where are weak interactions? | Reduced density gradient (RDG) | NCI Analyzer |
-| Where do two parts of the system interact? | δg_inter | IGMH Analyzer |
-| Where does a charge or a polar group go? | Electrostatic potential (ESP) | ESP Analyzer |
-| Where are the bonds, lone pairs and shells? | Electron localization function (ELF) | ELF Analyzer |
-| Which atom reacts? | Fukui functions, dual descriptor | Fukui Function Analyzer |
+| Question | Quantity | Plugin | Download |
+| :--- | :--- | :--- | :--- |
+| Which atoms are bonded, and how? | Critical points of ρ | QTAIM Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=QTAIM%20Analyzer) |
+| Where are weak interactions? | Reduced density gradient (RDG) | NCI Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=NCI%20Analyzer) |
+| Where do two parts of the system interact? | δg_inter | IGMH Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=IGMH%20Analyzer) |
+| Where does a charge or a polar group go? | Electrostatic potential (ESP) | ESP Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ESP%20Analyzer) |
+| Where are the bonds, lone pairs and shells? | Electron localization function (ELF) | ELF Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ELF%20Analyzer) |
+| Which atom reacts? | Fukui functions, dual descriptor | Fukui Function Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Fukui%20Function%20Analyzer) |
+
+The links in the last column open the plugin in the Plugin Explorer, which has the button for the download of the current version. The [Plugin Installer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Plugin%20Installer) installs and updates plugins inside MoleditPy.
 
 Values are in atomic units unless another unit is given. The numbers below come from the sample
 files of the plugins.
