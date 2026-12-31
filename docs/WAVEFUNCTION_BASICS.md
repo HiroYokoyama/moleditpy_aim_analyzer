@@ -1,20 +1,18 @@
-# Wavefunction Analysis from the Beginning: from ρ to Critical Points
+# Wavefunction Analysis from the Beginning: from *ρ* to Critical Points
 
 [日本語](WAVEFUNCTION_BASICS_JP.md)
 
-This page explains symbols and terms such as ρ, ∇²ρ and BCP step by step, for readers who run quantum chemical calculations but are new to wavefunction analysis. How to read each of the six analyses is described in the next page, [Reading a Wavefunction: Details](WAVEFUNCTION_DETAILS.md). To look up a single term, go to the [list at the end](#7-symbols-and-abbreviations).
+This page explains symbols and terms such as *ρ*, ∇²*ρ* and BCP step by step, for readers who run quantum chemical calculations but are new to wavefunction analysis. How to read each of the six analyses is described in the next page, [Reading a Wavefunction: Details](WAVEFUNCTION_DETAILS.md). To look up a single term, go to the [list at the end](#7-symbols-and-abbreviations).
 
-## 1. The electron density ρ (rho)
+## 1. The electron density *ρ* (rho)
 
-ρ (rho) is the electron density. It is the sum of the squared occupied orbitals φ, each times its occupation n. A `.wfn` or `.wfx` file contains these orbitals, so ρ and its derivatives can be calculated analytically at any point.
+*ρ* (rho) is the electron density. It is the sum of the squared occupied orbitals *φ*, each times its occupation *n*. A `.wfn` or `.wfx` file contains these orbitals, so *ρ* and its derivatives can be calculated analytically at any point.
 
-```
-ρ(r) = Σ nᵢ |φᵢ(r)|²
-```
+> *ρ*(***r***) = Σ<sub>*i*</sub> *n*<sub>*i*</sub> \|*φ*<sub>*i*</sub>(***r***)\|²
 
-Values are in atomic units (a.u.) unless another unit is given; for ρ this is electrons per bohr³.
+Values are in atomic units (a.u.) unless another unit is given; for *ρ* this is electrons per bohr³.
 
-| Place | ρ / a.u. |
+| Place | *ρ* / a.u. |
 | :--- | ---: |
 | At the nucleus of carbon (benzene) | about 120 |
 | Middle of a C–C bond (benzene) | 0.320 |
@@ -27,27 +25,27 @@ Most weak interactions take place at less than a tenth of the density of a coval
 
 ![Electron density and critical points in the plane of benzene](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/basics_density.png)
 
-Figure 1. ρ in the plane of benzene. Darker means denser. Section 3 explains the green and red points.
+Figure 1. *ρ* in the plane of benzene. Darker means denser. Section 3 explains the green and red points.
 
-## 2. How the density changes: ∇ρ, ∇²ρ, λ
+## 2. How the density changes: ∇*ρ*, ∇²*ρ*, *λ*
 
-Compare ρ with the altitude of a landscape:
+Compare *ρ* with the altitude of a landscape:
 
-- Gradient ∇ρ (nabla rho): the slope, in the direction in which ρ increases fastest
-- Eigenvalues of the Hessian λ₁ ≤ λ₂ ≤ λ₃ (lambda): the curvature in three directions at right angles; negative as on a summit, positive as in a valley
+- Gradient ∇*ρ* (nabla rho): the slope, in the direction in which *ρ* increases fastest
+- Eigenvalues of the Hessian *λ*₁ ≤ *λ*₂ ≤ *λ*₃ (lambda): the curvature in three directions at right angles; negative as on a summit, positive as in a valley
 
-The Laplacian ∇²ρ (nabla squared rho) is the sum λ₁ + λ₂ + λ₃. It compares the density at the point with the average close around it:
+The Laplacian ∇²*ρ* (nabla squared rho) is the sum *λ*₁ + *λ*₂ + *λ*₃. It compares the density at the point with the average close around it:
 
-- ∇²ρ negative: denser than the surroundings. Electrons are concentrated there.
-- ∇²ρ positive: less dense than the surroundings. Electrons are depleted there.
+- ∇²*ρ* negative: denser than the surroundings. Electrons are concentrated there.
+- ∇²*ρ* positive: less dense than the surroundings. Electrons are depleted there.
 
-A positive ∇²ρ does not mean that ρ is small. It is a comparison with the surroundings, not a value of the density.
+A positive ∇²*ρ* does not mean that *ρ* is small. It is a comparison with the surroundings, not a value of the density.
 
 ## 3. Critical points: BCP, RCP, CCP
 
-A critical point (CP) is a point where the slope ∇ρ is zero. In a landscape these are summits, passes and the bottoms of basins. The signs of the three λ divide them into four kinds:
+A critical point (CP) is a point where the slope ∇*ρ* is zero. In a landscape these are summits, passes and the bottoms of basins. The signs of the three *λ* divide them into four kinds:
 
-| Short | Name | Signs of λ | In a landscape | Where |
+| Short | Name | Signs of *λ* | In a landscape | Where |
 | :--- | :--- | :--- | :--- | :--- |
 | NCP | nuclear critical point | − − − | summit | normally at a nucleus |
 | BCP | bond critical point | − − + | mountain pass | between two bonded atoms |
@@ -58,7 +56,7 @@ A BCP is a mountain pass. Walk along the ridge from one summit (atom) to the nex
 
 A bond path is the line of highest density from a BCP to the atoms on both sides: the ridge in this comparison. It usually runs close to the straight line of the bond, and can bend outward in strained rings.
 
-The BCP is used as the point that represents a bond. "The density of the bond" usually means ρ at its BCP.
+The BCP is used as the point that represents a bond. "The density of the bond" usually means *ρ* at its BCP.
 
 For an isolated molecule, the numbers of the four kinds always satisfy the Poincaré–Hopf relation:
 
@@ -71,35 +69,33 @@ cubane:  16 − 20 + 6 − 1 = 1
 
 If they do not, some points have not been found. If they do, one BCP and one RCP may still be missing together.
 
-The ellipticity ε (epsilon) is λ₁/λ₂ − 1. It tells whether the density around the BCP is round or flattened in cross-section; round gives 0. It is 0.23 for C–C in benzene and 0.006 for C–C in cubane, which has only single bonds. Double-bond character (π electrons) tends to make it larger.
+The ellipticity *ε* (epsilon) is *λ*₁/*λ*₂ − 1. It tells whether the density around the BCP is round or flattened in cross-section; round gives 0. It is 0.23 for C–C in benzene and 0.006 for C–C in cubane, which has only single bonds. Double-bond character (π electrons) tends to make it larger.
 
-## 4. Energy densities: G, V, H
+## 4. Energy densities: *G*, *V*, *H*
 
 | Symbol | Name | Sign | Meaning |
 | :--- | :--- | :--- | :--- |
-| G | kinetic energy density | positive | motion of the electrons; large where they are confined |
-| V | potential energy density | negative | stabilization, mainly by the attraction of the nuclei |
-| H | total energy density | either | H = G + V |
+| *G* | kinetic energy density | positive | motion of the electrons; large where they are confined |
+| *V* | potential energy density | negative | stabilization, mainly by the attraction of the nuclei |
+| *H* | total energy density | either | *H* = *G* + *V* |
 
-They are connected with ∇²ρ by the local virial theorem (atomic units):
+They are connected with ∇²*ρ* by the local virial theorem (atomic units):
 
-```
-¼ ∇²ρ = 2G + V
-```
+> ¼ ∇²*ρ* = 2*G* + *V*
 
-If the stabilization V outweighs the motion G, H is negative; at a BCP this is read as covalent character. The ratio \|V\|/G expresses the same: above 1, H is negative, and above 2, ∇²ρ is negative as well.
+If the stabilization *V* outweighs the motion *G*, *H* is negative; at a BCP this is read as covalent character. The ratio \|*V*\|/*G* expresses the same: above 1, *H* is negative, and above 2, ∇²*ρ* is negative as well.
 
-All three are densities at one place. V or H at a BCP is not the energy of the bond.
+All three are densities at one place. *V* or *H* at a BCP is not the energy of the bond.
 
 ## 5. Atoms in a molecule: basins, charges, shared electrons
 
 The electron density has no borders of atoms drawn in it. An atomic charge needs a rule that tells which electrons belong to which atom, and there are several:
 
-- A basin is the rule of QTAIM. From any point, walking uphill in ρ normally leads to one of the nuclei. All points that lead to the same nucleus form the basin of that atom. It depends on ρ alone, and its border is a sharp surface.
+- A basin is the rule of QTAIM. From any point, walking uphill in *ρ* normally leads to one of the nuclei. All points that lead to the same nucleus form the basin of that atom. It depends on *ρ* alone, and its border is a sharp surface.
 - The Hirshfeld partition draws no border. It places isolated atoms at the same positions and shares the electrons at each point in the ratio of their densities. IGMH uses it.
 - The Becke partition is smooth as well. Its ratio depends on the distances to the atoms and on their sizes. The Fukui Function Analyzer uses it for the values of the atoms.
 
-The charge q is the atomic number minus the number of electrons that belong to the atom. Different rules give different charges for the same molecule.
+The charge *q* is the atomic number minus the number of electrons that belong to the atom. Different rules give different charges for the same molecule.
 
 QTAIM can also count shared electrons:
 
@@ -113,56 +109,54 @@ QTAIM can also count shared electrons:
 | O–H (water) | 0.67 | one electron pair, shifted toward oxygen |
 | O···H (hydrogen bond of the water dimer) | 0.06 | hardly any sharing |
 
-## 6. Finding weak interactions: RDG and sign(λ₂)ρ
+## 6. Finding weak interactions: RDG and sign(*λ*₂)*ρ*
 
-The reduced density gradient (RDG) is the slope \|∇ρ\| divided by a power of the density, so that it has no unit:
+The reduced density gradient (RDG) is the slope \|∇*ρ*\| divided by a power of the density, so that it has no unit:
 
-```
-RDG = |∇ρ| / ( 2 (3π²)^(1/3) ρ^(4/3) )
-```
+> RDG = \|∇*ρ*\| / [2 (3π²)<sup>1/3</sup> *ρ*<sup>4/3</sup>]
 
-It is large where ρ simply fades away, as outside a molecule, and small where the densities of two atoms overlap and their slopes cancel. At a BCP, ∇ρ = 0, so the RDG is zero too.
+It is large where *ρ* simply fades away, as outside a molecule, and small where the densities of two atoms overlap and their slopes cancel. At a BCP, ∇*ρ* = 0, so the RDG is zero too.
 
 ![ρ, ∇²ρ and RDG along the hydrogen bond of the water dimer](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/basics_profile.png)
 
 Figure 2. Values along O–H···O of the water dimer. The left green line is the BCP of the covalent O–H bond, the right one that of the hydrogen bond.
 
-- ρ (top): the scale is logarithmic. Both BCPs are low points on the way, that is, passes. The density in the hydrogen bond is about 1/16 of that in the covalent bond.
-- ∇²ρ (middle): strongly negative at the covalent BCP, slightly positive at that of the hydrogen bond.
-- RDG (bottom): it falls to zero at both. The RDG alone cannot tell a covalent bond from a hydrogen bond, so ρ has to be considered as well.
+- *ρ* (top): the scale is logarithmic. Both BCPs are low points on the way, that is, passes. The density in the hydrogen bond is about 1/16 of that in the covalent bond.
+- ∇²*ρ* (middle): strongly negative at the covalent BCP, slightly positive at that of the hydrogen bond.
+- RDG (bottom): it falls to zero at both. The RDG alone cannot tell a covalent bond from a hydrogen bond, so *ρ* has to be considered as well.
 
-sign(λ₂)ρ is ρ with the sign of λ₂. It separates attractive contacts from crowded places:
+sign(*λ*₂)*ρ* is *ρ* with the sign of *λ*₂. It separates attractive contacts from crowded places:
 
-- At a BCP, λ₂ is negative and so is the value: −0.022 at the BCP of the hydrogen bond.
-- At the center of a ring (RCP), λ₂ is positive and so is the value: +0.020 at the center of benzene.
+- At a BCP, *λ*₂ is negative and so is the value: −0.022 at the BCP of the hydrogen bond.
+- At the center of a ring (RCP), *λ*₂ is positive and so is the value: +0.020 at the center of benzene.
 
-Its magnitude is ρ itself, so values near zero belong to weak contacts. The colors of NCI and IGMH show this value.
+Its magnitude is *ρ* itself, so values near zero belong to weak contacts. The colors of NCI and IGMH show this value.
 
 ## 7. Symbols and abbreviations
 
 | Symbol | Name | Meaning |
 | :--- | :--- | :--- |
-| ρ | rho, electron density | how densely electrons are found at a place |
-| ∇ρ | gradient | slope of the density |
-| ∇²ρ | Laplacian | negative: electrons concentrated; positive: depleted |
-| λ₁, λ₂, λ₃ | lambda, eigenvalues | curvature in three directions |
-| ε | epsilon, ellipticity | how flat a bond is in cross-section at its BCP |
-| CP | critical point | point where ∇ρ = 0 |
+| *ρ* | rho, electron density | how densely electrons are found at a place |
+| ∇*ρ* | gradient | slope of the density |
+| ∇²*ρ* | Laplacian | negative: electrons concentrated; positive: depleted |
+| *λ*₁, *λ*₂, *λ*₃ | lambda, eigenvalues | curvature in three directions |
+| *ε* | epsilon, ellipticity | how flat a bond is in cross-section at its BCP |
+| CP | critical point | point where ∇*ρ* = 0 |
 | NCP / BCP / RCP / CCP | nuclear / bond / ring / cage critical point | see section 3 |
 | NNA | non-nuclear attractor | maximum of the density away from any nucleus, as in Li₂ |
-| G, V, H | energy densities | kinetic, potential, total |
-| q | charge | charge of an atom |
+| *G*, *V*, *H* | energy densities | kinetic, potential, total |
+| *q* | charge | charge of an atom |
 | LI, DI | localization / delocalization index | electrons kept within an atom / shared by two atoms |
-| QTAIM | quantum theory of atoms in molecules | theory that finds atoms and bonds in the landscape of ρ |
+| QTAIM | quantum theory of atoms in molecules | theory that finds atoms and bonds in the landscape of *ρ* |
 | NCI | non-covalent interaction | also the name of its analysis with the RDG |
 | RDG | reduced density gradient | see section 6 |
-| sign(λ₂)ρ | | ρ with the sign of λ₂ |
+| sign(*λ*₂)*ρ* | | *ρ* with the sign of *λ*₂ |
 | IGMH | independent gradient model based on Hirshfeld partition | analysis of interactions between fragments |
-| δg | delta g | how far the density gradients of the parts cancel |
-| ESP, V(r) | electrostatic potential | energy of a positive unit charge at a place |
+| *δg* | delta g | how far the density gradients of the parts cancel |
+| ESP, *V*(***r***) | electrostatic potential | energy of a positive unit charge at a place |
 | ELF | electron localization function | how well electrons are localized, from 0 to 1 |
-| f⁺, f⁻, f⁰ | Fukui functions | change of ρ when an electron is added or removed |
-| Δf | dual descriptor | f⁺ − f⁻ |
+| *f*⁺, *f*⁻, *f*⁰ | Fukui functions | change of *ρ* when an electron is added or removed |
+| Δ*f* | dual descriptor | *f*⁺ − *f*⁻ |
 | EDF | electron density function | core density that makes up for those an ECP removed |
 
 ### Units
@@ -171,8 +165,8 @@ Its magnitude is ρ itself, so values near zero belong to weak contacts. The col
 | :--- | :--- |
 | Length | 1 bohr = 0.5292 Å |
 | Energy | 1 hartree = 627.5 kcal/mol = 2625.5 kJ/mol |
-| ρ | 6.748 e/Å³ |
-| ∇²ρ | 24.10 e/Å⁵ |
+| *ρ* | 6.748 e/Å³ |
+| ∇²*ρ* | 24.10 e/Å⁵ |
 
 Papers on X-ray diffraction often use e/Å³.
 
