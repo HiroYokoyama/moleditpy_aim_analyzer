@@ -145,6 +145,18 @@ and solvent are not included.
 
 None of these quantities is an energy. For the strength of an interaction, calculate the interaction energy too.
 
+## Repositories
+
+The source code, sample files and comparisons with Multiwfn are in the repositories. Problems can be reported there as issues.
+
+- [QTAIM Analyzer](https://github.com/HiroYokoyama/moleditpy_qtaim_analyzer)
+- [NCI Analyzer](https://github.com/HiroYokoyama/moleditpy_nci_analyzer)
+- [IGMH Analyzer](https://github.com/HiroYokoyama/moleditpy_igmh_analyzer)
+- [ESP Analyzer](https://github.com/HiroYokoyama/moleditpy_esp_analyzer)
+- [ELF Analyzer](https://github.com/HiroYokoyama/moleditpy_elf_analyzer)
+- [Fukui Function Analyzer](https://github.com/HiroYokoyama/moleditpy_fukui_analyzer)
+- [WFN/WFX Opener](https://github.com/HiroYokoyama/moleditpy_wfn_opener)
+
 ## References
 
 1. R. F. W. Bader, *Chem. Rev.* **1991**, 91, 893. [doi:10.1021/cr00005a013](https://doi.org/10.1021/cr00005a013)
