@@ -40,8 +40,9 @@ inside a cage. The values at the bond critical point tell the kind of bond:
 | O–H in the water dimer | ρ = 0.374, ∇²ρ = −2.69, \|V\|/G = 11.5 | |
 | O···H in the water dimer | | ρ = 0.022, ∇²ρ = +0.096, \|V\|/G = 0.84 |
 
-Between 1 and 2, \|V\|/G means an intermediate case, such as a strong hydrogen bond or many
-metal–ligand bonds. Strongly polar bonds can have a positive ∇²ρ, so read several values together.
+The limits follow from the local virial theorem: H is negative if \|V\|/G is above 1, and ∇²ρ if it is
+above 2. In between lies the transition from closed-shell to shared interactions [8], for example strong
+hydrogen bonds and many metal–ligand bonds. Strongly polar bonds can have a positive ∇²ρ, so read several values together.
 A bond path shows a line of high density. It does not by itself prove a stabilizing interaction.
 
 Integration over the atomic basins gives charges, and the delocalization index the electrons that
@@ -54,8 +55,8 @@ calculates all this is described in [How the Critical Points and Basins Are Calc
 
 *Two stacked adenine–thymine pairs: hydrogen bonds blue, stacking green, strain inside the rings red.*
 
-The reduced density gradient becomes small where densities of different atoms meet without a
-covalent bond [2]. The surfaces show these places, and the color is ρ with the sign of λ₂, the second
+The reduced density gradient becomes small between interacting atoms, in covalent bonds as well as in weak
+contacts [2]. In weak contacts the density is low, so a density cutoff (0.05) leaves only these. The surfaces show them, and the color is ρ with the sign of λ₂, the second
 eigenvalue of the Hessian:
 
 | Color | sign(λ₂)ρ | Meaning |
@@ -65,7 +66,7 @@ eigenvalue of the Hessian:
 | Red | clearly positive | steric repulsion, center of a ring |
 
 In the scatter plot, each interaction is a spike that reaches down to a small RDG. The position of the
-spike on the horizontal axis tells its strength. Colors depend on the chosen range, so compare
+spike on the horizontal axis indicates its strength. Colors depend on the chosen range, so compare
 pictures only with the same range.
 
 ## 3. IGMH: interactions between chosen fragments
@@ -79,7 +80,7 @@ partition [3]. δg_inter is large where atoms of different fragments interact, �
 the same fragment do. Unlike NCI, it separates the two, so contacts within a molecule do not clutter the
 picture. The colors mean the same as for NCI. The table lists how much each atom contributes.
 
-δg measures the overlap of densities and is not an energy.
+δg measures how far the density gradients of the parts cancel each other. It is not an energy.
 
 ## 4. ESP: what an approaching molecule feels
 
@@ -93,7 +94,7 @@ kept as it is. It is usually shown on the surface ρ = 0.001 a.u. [4].
 - **Minima (V_min)** lie at lone pairs and π systems. They attract cations and hydrogen-bond donors.
 - **Maxima (V_max)** lie at acidic hydrogen atoms and at σ-holes, for example at the end of a C–I bond.
 - The table gives the area and the averages and variances of the positive and negative parts, which are used to
-  correlate properties such as solubility or heat of vaporization.
+  correlate properties such as solubility or boiling point [9].
 
 For ions the whole surface can have one sign. Then only the differences on it are informative. Check which end of the
 color scale is negative before comparing with a picture from elsewhere: the default here is red for negative.
@@ -120,8 +121,9 @@ although there is almost no density. Such separate shells have no chemical meani
 
 *Formaldehyde, dual descriptor Δf = ±0.005: positive blue, negative red.*
 
-A Fukui function is the change of the density when an electron is added or removed at a fixed
-geometry [6]. It needs the files of two or three states.
+A Fukui function tells how the density changes with the number of electrons at a fixed geometry [6]. It is
+defined as a derivative; the plugin uses the usual approximation, the difference for one whole electron. This
+needs the files of two or three states.
 
 | Function | Difference | Large where the molecule is attacked by |
 | :--- | :--- | :--- |
@@ -166,3 +168,5 @@ The source code, sample files and comparisons with Multiwfn are in the repositor
 5. A. D. Becke, K. E. Edgecombe, *J. Chem. Phys.* **1990**, 92, 5397. [doi:10.1063/1.458517](https://doi.org/10.1063/1.458517)
 6. R. G. Parr, W. Yang, *J. Am. Chem. Soc.* **1984**, 106, 4049. [doi:10.1021/ja00326a036](https://doi.org/10.1021/ja00326a036)
 7. C. Morell, A. Grand, A. Toro-Labbé, *J. Phys. Chem. A* **2005**, 109, 205. [doi:10.1021/jp046577a](https://doi.org/10.1021/jp046577a)
+8. E. Espinosa, I. Alkorta, J. Elguero, E. Molins, *J. Chem. Phys.* **2002**, 117, 5529. [doi:10.1063/1.1501133](https://doi.org/10.1063/1.1501133)
+9. J. S. Murray, K. E. Riley, T. Brinck, *Crystals* **2024**, 14, 995. [doi:10.3390/cryst14110995](https://doi.org/10.3390/cryst14110995)
