@@ -39,6 +39,8 @@ draws them with the bond paths in the 3D view of the main window.
 
 What the values mean, and how QTAIM relates to NCI, IGMH, ESP, ELF and Fukui functions:
 [Reading a Wavefunction](docs/WAVEFUNCTION_ANALYSIS.md) ([日本語](docs/WAVEFUNCTION_ANALYSIS_JP.md)).
+Terms such as ρ, ∇²ρ and BCP from the beginning:
+[Wavefunction Analysis from the Beginning](docs/WAVEFUNCTION_BASICS.md) ([日本語](docs/WAVEFUNCTION_BASICS_JP.md)).
 
 1. Write a wavefunction file. ORCA: `orca_2aim name` after the calculation. Gaussian:
    `Output=WFN` or, with an effective core potential, `Output=WFX` in the route and the file name
