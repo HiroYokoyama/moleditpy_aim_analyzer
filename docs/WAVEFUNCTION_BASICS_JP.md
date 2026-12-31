@@ -217,6 +217,7 @@ X 線結晶構造解析の論文では e/Å³ がよく使われます。値を�
 
 ## 次に読むもの
 
+- [6 つの波動関数解析のまとめ](WAVEFUNCTION_SUMMARY_JP.md)：それぞれで何がわかるかを短くまとめたページ
 - [波動関数の読み方：6 つの解析](WAVEFUNCTION_ANALYSIS_JP.md)：QTAIM、NCI、IGMH、ESP、ELF、福井関数の式、実例、注意点と、参考文献
 - [波動関数解析ガイド](https://github.com/HiroYokoyama/moleditpy-plugins/wiki/Wavefunction-Analysis-JP)（Wiki）：ファイルの作り方と操作
 - [How the Critical Points and Basins Are Calculated](AIM_CALCULATION.md)（英語）：臨界点とベイスンの計算方法

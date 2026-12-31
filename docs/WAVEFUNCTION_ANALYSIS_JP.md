@@ -2,16 +2,16 @@
 
 [English](WAVEFUNCTION_ANALYSIS.md)
 
-`.wfn`・`.wfx` ファイルには、計算で得た占有軌道が入っており、そこから電子密度が求まります。MoleditPy にはこのファイルを読むプラグインが 6 つあり、それぞれ別の問いに答えます。このページでは、何が表示され、どう読むかを、実例と注意点を付けて説明します。**ρ、∇²ρ、BCP などの用語が初めての方は、先に[波動関数解析の基礎](WAVEFUNCTION_BASICS_JP.md)を読んでください。**プラグインの選び方、ファイルの作り方、設定は Wiki の[波動関数解析ガイド](https://github.com/HiroYokoyama/moleditpy-plugins/wiki/Wavefunction-Analysis-JP)を見てください。
+`.wfn`・`.wfx` ファイルには、計算で得た占有軌道が入っており、そこから電子密度が求まります。MoleditPy にはこのファイルを読むプラグインが 6 つあり、それぞれ別の問いに答えます。このページでは、何が表示され、どう読むかを、実例と注意点を付けて説明します。**ρ、∇²ρ、BCP などの用語が初めての方は、先に[波動関数解析の基礎](WAVEFUNCTION_BASICS_JP.md)を読んでください。**短い版は[6 つの波動関数解析のまとめ](WAVEFUNCTION_SUMMARY_JP.md)です。プラグインの選び方、ファイルの作り方、設定は Wiki の[波動関数解析ガイド](https://github.com/HiroYokoyama/moleditpy-plugins/wiki/Wavefunction-Analysis-JP)を見てください。
 
-| 知りたいこと | 量 | プラグイン | ダウンロード |
-| :--- | :--- | :--- | :--- |
-| どの原子が、どのように結合しているか | ρ の臨界点 | QTAIM Analyzer | [ダウンロード](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=QTAIM%20Analyzer) |
-| 弱い相互作用はどこにあるか | RDG（reduced density gradient） | NCI Analyzer | [ダウンロード](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=NCI%20Analyzer) |
-| 2 つの部分はどこで相互作用しているか | δg_inter | IGMH Analyzer | [ダウンロード](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=IGMH%20Analyzer) |
-| 電荷や極性基はどこに近づくか | 静電ポテンシャル（ESP） | ESP Analyzer | [ダウンロード](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ESP%20Analyzer) |
-| 結合・孤立電子対・殻はどこにあるか | 電子局在関数（ELF） | ELF Analyzer | [ダウンロード](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ELF%20Analyzer) |
-| どの原子が反応するか | 福井関数、デュアル記述子 | Fukui Function Analyzer | [ダウンロード](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Fukui%20Function%20Analyzer) |
+| 知りたいこと | 量 | プラグイン（ダウンロード） |
+| :--- | :--- | :--- |
+| どの原子が、どのように結合しているか | ρ の臨界点 | [QTAIM Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=QTAIM%20Analyzer) |
+| 弱い相互作用はどこにあるか | RDG（reduced density gradient） | [NCI Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=NCI%20Analyzer) |
+| 2 つの部分はどこで相互作用しているか | δg_inter | [IGMH Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=IGMH%20Analyzer) |
+| 電荷や極性基はどこに近づくか | 静電ポテンシャル（ESP） | [ESP Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ESP%20Analyzer) |
+| 結合・孤立電子対・殻はどこにあるか | 電子局在関数（ELF） | [ELF Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ELF%20Analyzer) |
+| どの原子が反応するか | 福井関数、デュアル記述子 | [Fukui Function Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Fukui%20Function%20Analyzer) |
 
 右端の列のリンクで Plugin Explorer が開き、最新版をダウンロードできます。[Plugin Installer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Plugin%20Installer) を使えば、MoleditPy の中からインストールと更新ができます。
 

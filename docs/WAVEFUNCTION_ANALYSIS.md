@@ -5,17 +5,18 @@
 One `.wfn` or `.wfx` file holds the occupied orbitals of a calculation, and with them the electron
 density. Six MoleditPy plugins read it, each to answer another question. This page explains what
 they show and how to read it, with examples and pitfalls. **If ρ, ∇²ρ or BCP are new to you, start with
-[Wavefunction Analysis from the Beginning](WAVEFUNCTION_BASICS.md).** For the choice of a plugin, writing the file and the settings, see
+[Wavefunction Analysis from the Beginning](WAVEFUNCTION_BASICS.md).** For a short version, see
+[Six Wavefunction Analyses in Brief](WAVEFUNCTION_SUMMARY.md). For the choice of a plugin, writing the file and the settings, see
 the [Wavefunction Analysis guide](https://github.com/HiroYokoyama/moleditpy-plugins/wiki/Wavefunction-Analysis) in the wiki.
 
-| Question | Quantity | Plugin | Download |
-| :--- | :--- | :--- | :--- |
-| Which atoms are bonded, and how? | Critical points of ρ | QTAIM Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=QTAIM%20Analyzer) |
-| Where are weak interactions? | Reduced density gradient (RDG) | NCI Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=NCI%20Analyzer) |
-| Where do two parts of the system interact? | δg_inter | IGMH Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=IGMH%20Analyzer) |
-| Where does a charge or a polar group go? | Electrostatic potential (ESP) | ESP Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ESP%20Analyzer) |
-| Where are the bonds, lone pairs and shells? | Electron localization function (ELF) | ELF Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ELF%20Analyzer) |
-| Which atom reacts? | Fukui functions, dual descriptor | Fukui Function Analyzer | [Download](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Fukui%20Function%20Analyzer) |
+| Question | Quantity | Plugin (download) |
+| :--- | :--- | :--- |
+| Which atoms are bonded, and how? | Critical points of ρ | [QTAIM Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=QTAIM%20Analyzer) |
+| Where are weak interactions? | Reduced density gradient (RDG) | [NCI Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=NCI%20Analyzer) |
+| Where do two parts of the system interact? | δg_inter | [IGMH Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=IGMH%20Analyzer) |
+| Where does a charge or a polar group go? | Electrostatic potential (ESP) | [ESP Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ESP%20Analyzer) |
+| Where are the bonds, lone pairs and shells? | Electron localization function (ELF) | [ELF Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ELF%20Analyzer) |
+| Which atom reacts? | Fukui functions, dual descriptor | [Fukui Function Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Fukui%20Function%20Analyzer) |
 
 The links in the last column open the plugin in the Plugin Explorer, which has the button for the download of the current version. The [Plugin Installer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Plugin%20Installer) installs and updates plugins inside MoleditPy.
 
