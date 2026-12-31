@@ -29,7 +29,7 @@ files of the plugins.
 
 *Cubane: 20 bond (green), 6 ring (red) and 1 cage (blue) critical point.*
 
-**Idea.** QTAIM treats ρ as a landscape and looks for its mountain passes, the bond critical points (BCP) [1]. If a ridge connects two atoms, there is a bond path between them. Critical points are the places where the gradient of ρ vanishes: a BCP lies on the path that joins two bonded atoms, a ring critical point inside a ring, a cage critical point inside a cage (see [section 5 of the basics](WAVEFUNCTION_BASICS.md#5-critical-points-bcp-rcp-ccp)).
+**Idea.** QTAIM treats ρ as a landscape and looks for its mountain passes, the bond critical points (BCP) [1]. If a ridge connects two atoms, there is a bond path between them (see [section 3 of the basics](WAVEFUNCTION_BASICS.md#3-critical-points-bcp-rcp-ccp)).
 
 **Reading the kind of bond.** Combine several values at the BCP:
 
@@ -54,8 +54,6 @@ The limits follow from the local virial theorem: H is negative if \|V\|/G is abo
 | O···H (water dimer) | 0.022 | +0.096 | +0.003 | 0.84 | 0.02 |
 | N···N (between stacked bases) | 0.005 | +0.015 | +0.0003 | 0.90 | 0.83 |
 
-The first four are covalent bonds, the last three weak interactions. The table shows:
-
 - C–C has a larger ρ in benzene (1.40 Å) than in cubane (1.57 Å). Among bonds of the same kind, ρ goes well with strength and length.
 - ε is 0.23 for C–C in benzene. Because of the π electrons, the cross-section of the density extends at right angles to the ring.
 - \|V\|/G of N···H in the base pair is just above 1. This hydrogen bond is stronger than that of the water dimer.
@@ -73,7 +71,7 @@ In benzene, the DI of carbon atoms in para position (0.10) is larger than in met
 
 **Pitfalls**
 
-- Do not decide on the kind of bond from one value. Strongly polar bonds can have a positive ∇²ρ although they are covalent.
+- Strongly polar bonds can have a positive ∇²ρ although they are covalent. Do not decide from one value.
 - A bond path shows a line of high density. It does not by itself prove a stabilizing interaction.
 - BCPs of weak contacts can appear or vanish with small changes of the geometry or the level of theory. A very large ε is often a sign that a BCP is about to vanish.
 - QTAIM charges tend to be larger than, for example, Mulliken charges. Charges of different methods cannot be compared.
@@ -86,7 +84,7 @@ How the plugin calculates all this is described in [How the Critical Points and 
 
 *Two stacked adenine–thymine pairs: hydrogen bonds blue, stacking green, centers of rings red.*
 
-**Idea.** QTAIM represents a weak contact by a point. For interactions of whole faces, such as stacking, a picture that shows their extent is better. NCI draws the regions of small RDG as isosurfaces [2]:
+**Idea.** NCI draws the regions of small RDG as isosurfaces [2]:
 
 ```
 RDG = |∇ρ| / ( 2 (3π²)^(1/3) ρ^(4/3) )
@@ -101,8 +99,6 @@ The RDG becomes small between interacting atoms, in covalent bonds as well as in
 | Blue | clearly negative | strong attraction, such as a hydrogen bond |
 | Green | near zero | van der Waals contact, stacking |
 | Red | clearly positive | steric repulsion, center of a ring |
-
-Look at the magnitude as well as the sign. A green surface means a weak contact, even if slightly positive and negative parts alternate in it.
 
 **Reading the scatter plot.**
 
@@ -121,7 +117,6 @@ An interaction appears as a spike that reaches down to a small RDG. Its tip belo
 
 **Settings.** The defaults are a spacing of 0.20 bohr, RDG 0.50, a density cutoff of 0.05 and a color range from −0.035 to +0.020. This range is not symmetric, so zero lies slightly on the red side of green.
 
-- If the surfaces are rough, take a smaller spacing.
 - A lower cutoff removes the surfaces of highest density first. ρ of a strong hydrogen bond is close to 0.05, so a cutoff that is too low removes it too.
 - Small rings can lie above the cutoff and stay invisible. The center of a four-membered ring of cubane has 0.080 and is not shown, whereas the center of the cage (0.029) is.
 
@@ -164,15 +159,14 @@ In the region between two parts, their density gradients point in opposite direc
 | H of the acceptor (two) | 8 % each |
 | Other H of the donor | 3 % |
 
-The two atoms H and O of the hydrogen bond make up about 70 %. In large systems the table helps to find the atoms that take part in a contact. For the stacking of the base pairs no atom has more than 4 %: many atoms contribute a little each, over a wide area.
+The two atoms H and O of the hydrogen bond make up about 70 %. For the stacking of the base pairs no atom has more than 4 %: many atoms contribute a little each, over a wide area.
 
-**Settings.** The defaults are a spacing of 0.20 bohr and δg 0.005. A larger isovalue shows strong contacts only.
+**Settings.** The defaults are a spacing of 0.20 bohr and δg 0.005.
 
 **Pitfalls**
 
 - δg measures how far the density gradients of the parts cancel each other. It is not an energy, and the shares of the atoms are not a division of an energy.
 - Atoms that are in no fragment contribute nothing.
-- Pictures with differently chosen fragments cannot be compared.
 - If the division cuts a covalent bond, that bond appears as a large δg_inter.
 
 ## 4. ESP: what an approaching molecule feels
@@ -181,15 +175,13 @@ The two atoms H and O of the hydrogen bond make up about 70 %. In large systems 
 
 *Benzene, ρ = 0.001: negative above the ring (−20.6 kcal/mol), positive at the hydrogen atoms (+14.6 kcal/mol).*
 
-**Idea.** The electrostatic potential is the energy of a positive unit charge at a point, with the molecule kept as it is. It is the sum of the repulsion from the nuclei (positive) and the attraction by the electrons (negative):
+**Idea.** The electrostatic potential is the energy of a positive unit charge at a point, with the molecule kept as it is.
 
 ```
 V(r) = Σ_A Z_A / |r − R_A| − ∫ ρ(r′) / |r − r′| dr′
 ```
 
-Z_A is the charge of a nucleus and R_A its position. Positive charges and hydrogen-bond donors go to negative places, negative charges and lone pairs to positive ones.
-
-The potential is usually shown on the surface ρ = 0.001 a.u. [4]. This is roughly the surface of the molecule drawn with van der Waals radii, where another molecule touches it.
+The potential is usually shown on the surface ρ = 0.001 a.u. [4]. This is roughly the surface of the molecule drawn with van der Waals radii.
 
 **Reading the extrema.**
 
@@ -203,8 +195,6 @@ Values of the samples (kcal/mol, ρ = 0.001):
 | Water (RHF/6-31G(d)) | −41.9 (lone-pair side of O) | +49.7 (H) |
 | Benzene (RHF/6-31G(d)) | −20.6 (above and below the ring) | +14.6 (H) |
 | Caffeine (B3LYP-D3/def2-SVP) | −37.7 and −34.0 (two C=O), −30.4 (N of the imidazole ring) | +31.5 (C–H of the imidazole ring) |
-
-For caffeine, the numbers distinguish the three places that accept hydrogen bonds, and the most acidic C–H.
 
 **Surface statistics.** These numbers sum up the whole surface. They are used to correlate properties such as solubility or boiling point [9].
 
@@ -264,7 +254,7 @@ D is the part of the kinetic energy that is due to the Pauli principle. It is sm
 
 It is 1.00 around hydrogen because the only pair there is that of the X–H bond. Between heavier atoms, the bond has a maximum of its own.
 
-**Choosing the isovalue.** The default is 0.80. As the isovalue rises, connected surfaces separate one after another, and the value at which they do tells how closely the regions are connected. Try a range such as 0.7 to 0.9 instead of a single value. A 2D section shows everything without choosing one.
+**Choosing the isovalue.** The default is 0.80. As the isovalue rises, connected surfaces separate one after another, and the value at which they do tells how closely the regions are connected.
 
 **Pitfalls**
 
@@ -278,7 +268,7 @@ It is 1.00 around hydrogen because the only pair there is that of the X–H bond
 
 *Formaldehyde, dual descriptor Δf = ±0.005: positive blue, negative red.*
 
-**Idea.** A molecule attacked by a nucleophile receives electrons. The places where an added electron goes are taken as those that are attacked. A Fukui function tells how the density changes with the number of electrons at a fixed geometry [6]. It is defined as a derivative; the plugin uses the usual approximation, the difference for one whole electron. This needs the files of two or three states. N is the number of electrons of the molecule itself.
+**Idea.** A Fukui function tells how the density changes with the number of electrons at a fixed geometry [6]. It is defined as a derivative; the plugin uses the usual approximation, the difference for one whole electron. This needs the files of two or three states. N is the number of electrons of the molecule itself.
 
 | Function | Difference | Large where the molecule is attacked by |
 | :--- | :--- | :--- |
@@ -289,8 +279,6 @@ It is 1.00 around hydrogen because the only pair there is that of the X–H bond
 
 Roughly, f⁺ resembles the LUMO and f⁻ the HOMO. Unlike a single orbital, they include the change of the other orbitals when an electron is added or removed.
 
-The **dual descriptor Δf** combines both in one picture. Where f⁺ and f⁻ are both large they cancel, so it shows clearly which kind of attack a place prefers.
-
 **Values of the atoms.** Integration over atoms (Becke partition [11]) gives a number for each. f⁺, f⁻ and f⁰ add up to 1 over all atoms, and Δf to 0. For formaldehyde (B3LYP/6-31+G(d)):
 
 | Atom | f⁺ | f⁻ | f⁰ | Δf |
@@ -299,9 +287,9 @@ The **dual descriptor Δf** combines both in one picture. Where f⁺ and f⁻ ar
 | O | 0.28 | 0.47 | 0.37 | −0.19 |
 | H (each) | 0.16 | 0.18 | 0.17 | −0.02 |
 
-Nucleophiles add to the carbon atom, where f⁺ and Δf are largest. Electrophiles such as H⁺ bind to the oxygen atom, where f⁻ is largest and Δf negative. This is the known reactivity of a carbonyl group.
+Nucleophiles add to the carbon atom, where f⁺ and Δf are largest. Electrophiles such as H⁺ bind to the oxygen atom, where f⁻ is largest and Δf negative.
 
-**Preparing the calculations.** All three use the **same geometry**, that of the molecule itself, the same method and the same basis set. Do not optimize the ions. For a closed-shell molecule, the ions are doublets. Diffuse functions are advisable for the anion.
+**Preparing the calculations.** All three use the **same geometry**, that of the molecule itself, the same method and the same basis set. Diffuse functions are advisable for the anion.
 
 **Pitfalls**
 
@@ -309,7 +297,6 @@ Nucleophiles add to the carbon atom, where f⁺ and Δf are largest. Electrophil
 - These values describe the first step of a reaction that the frontier density controls. Charges, steric hindrance and solvent are not included.
 - In large molecules the values are spread over many atoms and become small. Look at the order, not at the absolute values.
 - If the HOMO or LUMO is degenerate, as in benzene, the result depends on which of the orbitals gains or loses the electron, and the symmetry can be lost.
-- The values of the atoms depend on the partition. Check the method before comparing with another program.
 
 ## 7. Using them together
 
