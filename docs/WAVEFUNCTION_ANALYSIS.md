@@ -5,15 +5,15 @@
 One `.wfn` or `.wfx` file holds the occupied orbitals of a calculation, and with them the electron
 density. Six MoleditPy plugins read it, each to answer another question. This page is a short
 summary of what they show and how to read it. [Reading a Wavefunction: Details](WAVEFUNCTION_DETAILS.md)
-adds the formulas, more examples, settings and pitfalls. Terms such as ρ, ∇²ρ and BCP are explained in
+adds the formulas, more examples, settings and pitfalls. Terms such as *ρ*, ∇²*ρ* and BCP are explained in
 [Wavefunction Analysis from the Beginning](WAVEFUNCTION_BASICS.md). For the choice of a plugin, writing the file and the settings, see
 the [Wavefunction Analysis guide](https://github.com/HiroYokoyama/moleditpy-plugins/wiki/Wavefunction-Analysis) in the wiki.
 
 | Question | Quantity | Plugin (download) |
 | :--- | :--- | :--- |
-| Which atoms are bonded, and how? | Critical points of ρ | [QTAIM Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=QTAIM%20Analyzer) |
+| Which atoms are bonded, and how? | Critical points of *ρ* | [QTAIM Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=QTAIM%20Analyzer) |
 | Where are weak interactions? | Reduced density gradient (RDG) | [NCI Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=NCI%20Analyzer) |
-| Where do two parts of the system interact? | δg_inter | [IGMH Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=IGMH%20Analyzer) |
+| Where do two parts of the system interact? | *δg*<sub>inter</sub> | [IGMH Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=IGMH%20Analyzer) |
 | Where does a charge or a polar group go? | Electrostatic potential (ESP) | [ESP Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ESP%20Analyzer) |
 | Where are the bonds, lone pairs and shells? | Electron localization function (ELF) | [ELF Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=ELF%20Analyzer) |
 | Which atom reacts? | Fukui functions, dual descriptor | [Fukui Function Analyzer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Fukui%20Function%20Analyzer) |
@@ -29,22 +29,22 @@ files of the plugins.
 
 Figure 1. Cubane: 20 bond (green), 6 ring (red) and 1 cage (blue) critical point.
 
-Critical points are the places where the gradient of ρ vanishes [1]. A bond critical point lies on
+Critical points are the places where the gradient of *ρ* vanishes [1]. A bond critical point lies on
 the path that joins two bonded atoms, a ring critical point inside a ring, a cage critical point
 inside a cage. The values at the bond critical point tell the kind of bond:
 
 | | Shared (covalent) | Closed-shell (ionic, hydrogen bond, van der Waals) |
 | :--- | :--- | :--- |
-| ρ | large | small |
-| ∇²ρ | usually negative | positive |
-| H | negative | about zero or positive |
-| \|V\|/G | above 2 | below 1 |
-| O–H in the water dimer | ρ = 0.374, ∇²ρ = −2.69, \|V\|/G = 11.5 | |
-| O···H in the water dimer | | ρ = 0.022, ∇²ρ = +0.096, \|V\|/G = 0.84 |
+| *ρ* | large | small |
+| ∇²*ρ* | usually negative | positive |
+| *H* | negative | about zero or positive |
+| \|*V*\|/*G* | above 2 | below 1 |
+| O–H in the water dimer | *ρ* = 0.374, ∇²*ρ* = −2.69, \|*V*\|/*G* = 11.5 | |
+| O···H in the water dimer | | *ρ* = 0.022, ∇²*ρ* = +0.096, \|*V*\|/*G* = 0.84 |
 
-The limits follow from the local virial theorem: H is negative if \|V\|/G is above 1, and ∇²ρ if it is
+The limits follow from the local virial theorem: *H* is negative if \|*V*\|/*G* is above 1, and ∇²*ρ* if it is
 above 2. In between lies the transition from closed-shell to shared interactions [8], for example strong
-hydrogen bonds and many metal–ligand bonds. Strongly polar bonds can have a positive ∇²ρ, so read several values together.
+hydrogen bonds and many metal–ligand bonds. Strongly polar bonds can have a positive ∇²*ρ*, so read several values together.
 A bond path shows a line of high density. It does not by itself prove a stabilizing interaction.
 
 Integration over the atomic basins gives charges, and the delocalization index the electrons that
@@ -58,10 +58,10 @@ calculates all this is described in [How the Critical Points and Basins Are Calc
 Figure 2. Two stacked adenine–thymine pairs: hydrogen bonds blue, stacking green, centers of rings red.
 
 The reduced density gradient becomes small between interacting atoms, in covalent bonds as well as in weak
-contacts [2]. In weak contacts the density is low, so a density cutoff (0.05) leaves only these. The surfaces show them, and the color is ρ with the sign of λ₂, the second
+contacts [2]. In weak contacts the density is low, so a density cutoff (0.05) leaves only these. The surfaces show them, and the color is *ρ* with the sign of *λ*₂, the second
 eigenvalue of the Hessian:
 
-| Color | sign(λ₂)ρ | Meaning |
+| Color | sign(*λ*₂)*ρ* | Meaning |
 | :--- | :--- | :--- |
 | Blue | clearly negative | strong attraction, such as a hydrogen bond |
 | Green | near zero | van der Waals contact, stacking |
@@ -78,23 +78,23 @@ pictures only with the same range.
 Figure 3. The same system with four molecules as fragments: only the interactions between them remain.
 
 IGMH compares the density gradient of the system with that of its parts, taken from a Hirshfeld
-partition [3]. δg_inter is large where atoms of different fragments interact, δg_intra where atoms of
+partition [3]. *δg*<sub>inter</sub> is large where atoms of different fragments interact, *δg*<sub>intra</sub> where atoms of
 the same fragment do. Unlike NCI, it separates the two, so contacts within a molecule do not clutter the
 picture. The colors mean the same as for NCI. The table lists how much each atom contributes.
 
-δg measures how far the density gradients of the parts cancel each other. It is not an energy.
+*δg* measures how far the density gradients of the parts cancel each other. It is not an energy.
 
 ## 4. ESP: what an approaching molecule feels
 
 ![ESP on the density surface of benzene](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_esp_analyzer/main/img/esp_3d.png)
 
-Figure 4. Benzene, ρ = 0.001: negative above the ring (−20.6 kcal/mol), positive at the hydrogen atoms (+14.6 kcal/mol).
+Figure 4. Benzene, *ρ* = 0.001: negative above the ring (−20.6 kcal/mol), positive at the hydrogen atoms (+14.6 kcal/mol).
 
 The electrostatic potential is the energy of a positive unit charge at a point, with the molecule
-kept as it is. It is usually shown on the surface ρ = 0.001 a.u. [4].
+kept as it is. It is usually shown on the surface *ρ* = 0.001 a.u. [4].
 
-- Minima (V_min) lie at lone pairs and π systems. They attract cations and hydrogen-bond donors.
-- Maxima (V_max) lie at acidic hydrogen atoms and at σ-holes, for example at the end of a C–I bond.
+- Minima (*V*<sub>min</sub>) lie at lone pairs and π systems. They attract cations and hydrogen-bond donors.
+- Maxima (*V*<sub>max</sub>) lie at acidic hydrogen atoms and at σ-holes, for example at the end of a C–I bond.
 - The table gives the area and the averages and variances of the positive and negative parts, which are used to
   correlate properties such as solubility or boiling point [9].
 
@@ -121,7 +121,7 @@ although there is almost no density. Such separate shells have no chemical meani
 
 ![Dual descriptor of formaldehyde](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_fukui_analyzer/main/img/fukui_3d.png)
 
-Figure 7. Formaldehyde, dual descriptor Δf = ±0.005: positive blue, negative red.
+Figure 7. Formaldehyde, dual descriptor Δ*f* = ±0.005: positive blue, negative red.
 
 A Fukui function tells how the density changes with the number of electrons at a fixed geometry [6]. It is
 defined as a derivative; the plugin uses the usual approximation, the difference for one whole electron. This
@@ -129,12 +129,12 @@ needs the files of two or three states.
 
 | Function | Difference | Large where the molecule is attacked by |
 | :--- | :--- | :--- |
-| f⁺ | ρ(N+1) − ρ(N) | a nucleophile |
-| f⁻ | ρ(N) − ρ(N−1) | an electrophile |
-| f⁰ | (f⁺ + f⁻)/2 | a radical |
-| Δf | f⁺ − f⁻ | positive: a nucleophile, negative: an electrophile [7] |
+| *f*⁺ | *ρ*(*N*+1) − *ρ*(*N*) | a nucleophile |
+| *f*⁻ | *ρ*(*N*) − *ρ*(*N*−1) | an electrophile |
+| *f*⁰ | (*f*⁺ + *f*⁻)/2 | a radical |
+| Δ*f* | *f*⁺ − *f*⁻ | positive: a nucleophile, negative: an electrophile [7] |
 
-For formaldehyde the atomic values are f⁺ = 0.41 and Δf = +0.24 at C, and f⁻ = 0.47 and Δf = −0.19 at O:
+For formaldehyde the atomic values are *f*⁺ = 0.41 and Δ*f* = +0.24 at C, and *f*⁻ = 0.47 and Δ*f* = −0.19 at O:
 nucleophiles add to the carbon atom, and electrophiles such as H⁺ bind to the oxygen atom.
 
 These values describe the first step of a reaction that the frontier density controls. Charges, steric hindrance
@@ -142,9 +142,9 @@ and solvent are not included.
 
 ## 7. Using them together
 
-- Hydrogen bond or stacking: NCI or IGMH shows where it is; QTAIM gives ρ at the bond critical point as a number to compare.
+- Hydrogen bond or stacking: NCI or IGMH shows where it is; QTAIM gives *ρ* at the bond critical point as a number to compare.
 - Halogen bond: ESP shows the σ-hole of the free molecule, IGMH or NCI the contact in the complex.
-- Unusual bond: QTAIM for ρ, ∇²ρ and the delocalization index, ELF for the position of the electron pair.
+- Unusual bond: QTAIM for *ρ*, ∇²*ρ* and the delocalization index, ELF for the position of the electron pair.
 - Reactivity: ESP for approach at long range, Fukui functions for the orbital-controlled part.
 
 None of these quantities is an energy. For the strength of an interaction, calculate the interaction energy too.
