@@ -93,8 +93,8 @@ picture. The colors mean the same as for NCI. The table lists how much each atom
 The electrostatic potential is the energy of a positive unit charge at a point, with the molecule
 kept as it is. It is usually shown on the surface ρ = 0.001 a.u. [4].
 
-- **Minima (V_min)** lie at lone pairs and π systems. They attract cations and hydrogen-bond donors.
-- **Maxima (V_max)** lie at acidic hydrogen atoms and at σ-holes, for example at the end of a C–I bond.
+- Minima (V_min) lie at lone pairs and π systems. They attract cations and hydrogen-bond donors.
+- Maxima (V_max) lie at acidic hydrogen atoms and at σ-holes, for example at the end of a C–I bond.
 - The table gives the area and the averages and variances of the positive and negative parts, which are used to
   correlate properties such as solubility or boiling point [9].
 
@@ -142,10 +142,10 @@ and solvent are not included.
 
 ## 7. Using them together
 
-- **Hydrogen bond or stacking:** NCI or IGMH shows where it is; QTAIM gives ρ at the bond critical point as a number to compare.
-- **Halogen bond:** ESP shows the σ-hole of the free molecule, IGMH or NCI the contact in the complex.
-- **Unusual bond:** QTAIM for ρ, ∇²ρ and the delocalization index, ELF for the position of the electron pair.
-- **Reactivity:** ESP for approach at long range, Fukui functions for the orbital-controlled part.
+- Hydrogen bond or stacking: NCI or IGMH shows where it is; QTAIM gives ρ at the bond critical point as a number to compare.
+- Halogen bond: ESP shows the σ-hole of the free molecule, IGMH or NCI the contact in the complex.
+- Unusual bond: QTAIM for ρ, ∇²ρ and the delocalization index, ELF for the position of the electron pair.
+- Reactivity: ESP for approach at long range, Fukui functions for the orbital-controlled part.
 
 None of these quantities is an energy. For the strength of an interaction, calculate the interaction energy too.
 

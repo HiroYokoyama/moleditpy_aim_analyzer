@@ -6,7 +6,7 @@ This page explains symbols and terms such as ρ, ∇²ρ and BCP step by step, f
 
 ## 1. The electron density ρ (rho)
 
-**ρ (rho) is the electron density.** It is the sum of the squared occupied orbitals φ, each times its occupation n. A `.wfn` or `.wfx` file contains these orbitals, so ρ and its derivatives can be calculated analytically at any point.
+ρ (rho) is the electron density. It is the sum of the squared occupied orbitals φ, each times its occupation n. A `.wfn` or `.wfx` file contains these orbitals, so ρ and its derivatives can be calculated analytically at any point.
 
 ```
 ρ(r) = Σ nᵢ |φᵢ(r)|²
@@ -33,34 +33,34 @@ Most weak interactions take place at less than a tenth of the density of a coval
 
 Compare ρ with the altitude of a landscape:
 
-- **Gradient ∇ρ** (nabla rho): the slope, in the direction in which ρ increases fastest
-- **Eigenvalues of the Hessian λ₁ ≤ λ₂ ≤ λ₃** (lambda): the curvature in three directions at right angles; negative as on a summit, positive as in a valley
+- Gradient ∇ρ (nabla rho): the slope, in the direction in which ρ increases fastest
+- Eigenvalues of the Hessian λ₁ ≤ λ₂ ≤ λ₃ (lambda): the curvature in three directions at right angles; negative as on a summit, positive as in a valley
 
-The **Laplacian ∇²ρ** (nabla squared rho) is the sum λ₁ + λ₂ + λ₃. It compares the density at the point with the average close around it:
+The Laplacian ∇²ρ (nabla squared rho) is the sum λ₁ + λ₂ + λ₃. It compares the density at the point with the average close around it:
 
-- **∇²ρ negative:** denser than the surroundings. Electrons are **concentrated** there.
-- **∇²ρ positive:** less dense than the surroundings. Electrons are **depleted** there.
+- ∇²ρ negative: denser than the surroundings. Electrons are concentrated there.
+- ∇²ρ positive: less dense than the surroundings. Electrons are depleted there.
 
 A positive ∇²ρ does not mean that ρ is small. It is a comparison with the surroundings, not a value of the density.
 
 ## 3. Critical points: BCP, RCP, CCP
 
-A **critical point (CP)** is a point where the slope ∇ρ is zero. In a landscape these are summits, passes and the bottoms of basins. The signs of the three λ divide them into four kinds:
+A critical point (CP) is a point where the slope ∇ρ is zero. In a landscape these are summits, passes and the bottoms of basins. The signs of the three λ divide them into four kinds:
 
 | Short | Name | Signs of λ | In a landscape | Where |
 | :--- | :--- | :--- | :--- | :--- |
 | NCP | nuclear critical point | − − − | summit | normally at a nucleus |
-| **BCP** | **bond critical point** | − − + | mountain pass | between two bonded atoms |
+| BCP | bond critical point | − − + | mountain pass | between two bonded atoms |
 | RCP | ring critical point | − + + | low point inside a ring | inside a ring |
 | CCP | cage critical point | + + + | bottom in all directions | inside a cage |
 
-**A BCP is a mountain pass.** Walk along the ridge from one summit (atom) to the next: the lowest point of the way is the pass. Along the line from atom to atom the density is lowest there; at right angles to it, it is highest. The green points in the picture above are the BCPs of benzene, six for C–C and six for C–H. The red point is the RCP at the center of the ring.
+A BCP is a mountain pass. Walk along the ridge from one summit (atom) to the next: the lowest point of the way is the pass. Along the line from atom to atom the density is lowest there; at right angles to it, it is highest. The green points in the picture above are the BCPs of benzene, six for C–C and six for C–H. The red point is the RCP at the center of the ring.
 
-A **bond path** is the line of highest density from a BCP to the atoms on both sides: the ridge in this comparison. It usually runs close to the straight line of the bond, and can bend outward in strained rings.
+A bond path is the line of highest density from a BCP to the atoms on both sides: the ridge in this comparison. It usually runs close to the straight line of the bond, and can bend outward in strained rings.
 
 The BCP is used as the point that represents a bond. "The density of the bond" usually means ρ at its BCP.
 
-**Checking the numbers.** For an isolated molecule, the numbers of the four kinds always satisfy the Poincaré–Hopf relation:
+For an isolated molecule, the numbers of the four kinds always satisfy the Poincaré–Hopf relation:
 
 ```
 NCP − BCP + RCP − CCP = 1
@@ -71,7 +71,7 @@ cubane:  16 − 20 + 6 − 1 = 1
 
 If they do not, some points have not been found. If they do, one BCP and one RCP may still be missing together.
 
-The **ellipticity ε** (epsilon) is λ₁/λ₂ − 1. It tells whether the density around the BCP is round or flattened in cross-section; round gives 0. It is 0.23 for C–C in benzene and 0.006 for C–C in cubane, which has only single bonds. Double-bond character (π electrons) tends to make it larger.
+The ellipticity ε (epsilon) is λ₁/λ₂ − 1. It tells whether the density around the BCP is round or flattened in cross-section; round gives 0. It is 0.23 for C–C in benzene and 0.006 for C–C in cubane, which has only single bonds. Double-bond character (π electrons) tends to make it larger.
 
 ## 4. Energy densities: G, V, H
 
@@ -87,24 +87,24 @@ They are connected with ∇²ρ by the local virial theorem (atomic units):
 ¼ ∇²ρ = 2G + V
 ```
 
-If the stabilization V outweighs the motion G, H is negative; at a BCP this is read as covalent character. The ratio **\|V\|/G** expresses the same: above 1, H is negative, and above 2, ∇²ρ is negative as well.
+If the stabilization V outweighs the motion G, H is negative; at a BCP this is read as covalent character. The ratio \|V\|/G expresses the same: above 1, H is negative, and above 2, ∇²ρ is negative as well.
 
-All three are densities at one place. **V or H at a BCP is not the energy of the bond.**
+All three are densities at one place. V or H at a BCP is not the energy of the bond.
 
 ## 5. Atoms in a molecule: basins, charges, shared electrons
 
 The electron density has no borders of atoms drawn in it. An atomic charge needs a rule that tells which electrons belong to which atom, and there are several:
 
-- A **basin** is the rule of QTAIM. From any point, walking uphill in ρ normally leads to one of the nuclei. All points that lead to the same nucleus form the basin of that atom. It depends on ρ alone, and its border is a sharp surface.
-- The **Hirshfeld** partition draws no border. It places isolated atoms at the same positions and shares the electrons at each point in the ratio of their densities. IGMH uses it.
-- The **Becke** partition is smooth as well. Its ratio depends on the distances to the atoms and on their sizes. The Fukui Function Analyzer uses it for the values of the atoms.
+- A basin is the rule of QTAIM. From any point, walking uphill in ρ normally leads to one of the nuclei. All points that lead to the same nucleus form the basin of that atom. It depends on ρ alone, and its border is a sharp surface.
+- The Hirshfeld partition draws no border. It places isolated atoms at the same positions and shares the electrons at each point in the ratio of their densities. IGMH uses it.
+- The Becke partition is smooth as well. Its ratio depends on the distances to the atoms and on their sizes. The Fukui Function Analyzer uses it for the values of the atoms.
 
-The **charge q** is the atomic number minus the number of electrons that belong to the atom. Different rules give different charges for the same molecule.
+The charge q is the atomic number minus the number of electrons that belong to the atom. Different rules give different charges for the same molecule.
 
 QTAIM can also count shared electrons:
 
-- **Localization index (LI):** the electrons that stay within an atom
-- **Delocalization index (DI):** the electrons that two atoms share, a quantity close to a bond order
+- Localization index (LI): the electrons that stay within an atom
+- Delocalization index (DI): the electrons that two atoms share, a quantity close to a bond order
 
 | Bond (RHF calculation) | DI | Meaning |
 | :--- | ---: | :--- |
@@ -115,7 +115,7 @@ QTAIM can also count shared electrons:
 
 ## 6. Finding weak interactions: RDG and sign(λ₂)ρ
 
-The **reduced density gradient (RDG)** is the slope \|∇ρ\| divided by a power of the density, so that it has no unit:
+The reduced density gradient (RDG) is the slope \|∇ρ\| divided by a power of the density, so that it has no unit:
 
 ```
 RDG = |∇ρ| / ( 2 (3π²)^(1/3) ρ^(4/3) )
@@ -127,11 +127,11 @@ It is large where ρ simply fades away, as outside a molecule, and small where t
 
 *Values along O–H···O of the water dimer. The left green line is the BCP of the covalent O–H bond, the right one that of the hydrogen bond.*
 
-- **ρ (top):** the scale is logarithmic. Both BCPs are low points on the way, that is, passes. The density in the hydrogen bond is about 1/16 of that in the covalent bond.
-- **∇²ρ (middle):** strongly negative at the covalent BCP, slightly positive at that of the hydrogen bond.
-- **RDG (bottom):** it falls to zero at both. The RDG alone cannot tell a covalent bond from a hydrogen bond, so ρ has to be considered as well.
+- ρ (top): the scale is logarithmic. Both BCPs are low points on the way, that is, passes. The density in the hydrogen bond is about 1/16 of that in the covalent bond.
+- ∇²ρ (middle): strongly negative at the covalent BCP, slightly positive at that of the hydrogen bond.
+- RDG (bottom): it falls to zero at both. The RDG alone cannot tell a covalent bond from a hydrogen bond, so ρ has to be considered as well.
 
-**sign(λ₂)ρ** is ρ with the sign of λ₂. It separates attractive contacts from crowded places:
+sign(λ₂)ρ is ρ with the sign of λ₂. It separates attractive contacts from crowded places:
 
 - At a BCP, λ₂ is negative and so is the value: −0.022 at the BCP of the hydrogen bond.
 - At the center of a ring (RCP), λ₂ is positive and so is the value: +0.020 at the center of benzene.
@@ -165,7 +165,7 @@ Its magnitude is ρ itself, so values near zero belong to weak contacts. The col
 | Δf | dual descriptor | f⁺ − f⁻ |
 | EDF | electron density function | core density that makes up for those an ECP removed |
 
-**Units**
+### Units
 
 | Quantity | 1 a.u. |
 | :--- | :--- |
