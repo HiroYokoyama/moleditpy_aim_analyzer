@@ -2,7 +2,7 @@
 
 [English](WAVEFUNCTION_BASICS.md)
 
-量子化学計算はできるが、波動関数解析は初めてという方のために、ρ、∇²ρ、BCP といった記号や用語を順に説明します。6 つの解析それぞれの読み方は、次のページ[波動関数の読み方：6 つの解析](WAVEFUNCTION_ANALYSIS_JP.md)にあります。用語だけを調べたいときは、[最後の一覧](#7-記号と略語の一覧)を見てください。
+量子化学計算はできるが、波動関数解析は初めてという方のために、ρ、∇²ρ、BCP といった記号や用語を順に説明します。6 つの解析それぞれの読み方は、次のページ[波動関数の読み方：詳細](WAVEFUNCTION_DETAILS_JP.md)にあります。用語だけを調べたいときは、[最後の一覧](#7-記号と略語の一覧)を見てください。
 
 ## 1. 電子密度 ρ（ロー）
 
@@ -178,8 +178,8 @@ X 線結晶構造解析の論文では e/Å³ がよく使われます。
 
 ## 次に読むもの
 
-- [6 つの波動関数解析のまとめ](WAVEFUNCTION_SUMMARY_JP.md)：それぞれで何がわかるかを短くまとめたページ
-- [波動関数の読み方：6 つの解析](WAVEFUNCTION_ANALYSIS_JP.md)：QTAIM、NCI、IGMH、ESP、ELF、福井関数の式、実例、注意点と、参考文献
+- [波動関数の読み方：6 つの解析](WAVEFUNCTION_ANALYSIS_JP.md)：それぞれで何がわかるかを短くまとめたページ
+- [波動関数の読み方：詳細](WAVEFUNCTION_DETAILS_JP.md)：QTAIM、NCI、IGMH、ESP、ELF、福井関数の式、実例、注意点と、参考文献
 - [波動関数解析ガイド](https://github.com/HiroYokoyama/moleditpy-plugins/wiki/Wavefunction-Analysis-JP)（Wiki）：ファイルの作り方と操作
 - [How the Critical Points and Basins Are Calculated](AIM_CALCULATION.md)（英語）：臨界点とベイスンの計算方法
 

@@ -2,7 +2,7 @@
 
 [日本語](WAVEFUNCTION_BASICS_JP.md)
 
-This page explains symbols and terms such as ρ, ∇²ρ and BCP step by step, for readers who run quantum chemical calculations but are new to wavefunction analysis. How to read each of the six analyses is described in the next page, [Reading a Wavefunction: Six Analyses](WAVEFUNCTION_ANALYSIS.md). To look up a single term, go to the [list at the end](#7-symbols-and-abbreviations).
+This page explains symbols and terms such as ρ, ∇²ρ and BCP step by step, for readers who run quantum chemical calculations but are new to wavefunction analysis. How to read each of the six analyses is described in the next page, [Reading a Wavefunction: Details](WAVEFUNCTION_DETAILS.md). To look up a single term, go to the [list at the end](#7-symbols-and-abbreviations).
 
 ## 1. The electron density ρ (rho)
 
@@ -178,8 +178,8 @@ Papers on X-ray diffraction often use e/Å³.
 
 ## Where to go next
 
-- [Six Wavefunction Analyses in Brief](WAVEFUNCTION_SUMMARY.md): what each analysis shows, on one short page
-- [Reading a Wavefunction: Six Analyses](WAVEFUNCTION_ANALYSIS.md): formulas, examples and pitfalls of QTAIM, NCI, IGMH, ESP, ELF and Fukui functions, with the literature
+- [Reading a Wavefunction: Six Analyses](WAVEFUNCTION_ANALYSIS.md): what each analysis shows, on one short page
+- [Reading a Wavefunction: Details](WAVEFUNCTION_DETAILS.md): formulas, examples and pitfalls of QTAIM, NCI, IGMH, ESP, ELF and Fukui functions, with the literature
 - [Wavefunction Analysis guide](https://github.com/HiroYokoyama/moleditpy-plugins/wiki/Wavefunction-Analysis) (wiki): writing the file and using the plugins
 - [How the Critical Points and Basins Are Calculated](AIM_CALCULATION.md): the method of the QTAIM Analyzer
 
