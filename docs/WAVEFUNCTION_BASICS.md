@@ -2,31 +2,17 @@
 
 [日本語](WAVEFUNCTION_BASICS_JP.md)
 
-This page explains symbols and terms such as ρ, ∇²ρ and BCP step by step, without assuming that you know them. How to read each of the six analyses is described in the next page, [Reading a Wavefunction: Six Analyses](WAVEFUNCTION_ANALYSIS.md). To look up a single term, go to the [list at the end](#9-symbols-and-abbreviations).
+This page explains symbols and terms such as ρ, ∇²ρ and BCP step by step, for readers who run quantum chemical calculations but are new to wavefunction analysis. How to read each of the six analyses is described in the next page, [Reading a Wavefunction: Six Analyses](WAVEFUNCTION_ANALYSIS.md). To look up a single term, go to the [list at the end](#7-symbols-and-abbreviations).
 
-## 1. Wavefunction and orbitals
+## 1. The electron density ρ (rho)
 
-A quantum chemical calculation gives a **wavefunction**, which describes the state of the electrons. Hartree–Fock and DFT express it by a set of **molecular orbitals** φ (phi). An orbital holds up to two electrons; the number in it is its **occupation** n.
-
-A `.wfn` or `.wfx` file contains three things:
-
-- the kinds and positions of the atoms
-- the shapes of the occupied orbitals, as sums of Gaussian functions
-- the occupation and energy of each orbital
-
-Empty orbitals are normally absent. The analyses described here need only the occupied ones.
-
-## 2. The electron density ρ (rho)
-
-**ρ is the Greek letter rho and stands for the electron density.** It tells how densely the electrons are found at a place. It is the sum of the squared orbitals, each times its occupation:
+**ρ (rho) is the electron density.** It is the sum of the squared occupied orbitals φ, each times its occupation n. A `.wfn` or `.wfx` file contains these orbitals, so ρ and its derivatives can be calculated analytically at any point.
 
 ```
 ρ(r) = Σ nᵢ |φᵢ(r)|²
 ```
 
-Here r is a position in space. ρ has one value at each place. Added up (integrated) over all space, it gives the number of electrons. It is never negative.
-
-Its unit is electrons per volume. This page uses **atomic units** (a.u.), which for ρ means electrons per bohr³. One bohr is 0.529 Å.
+Values are in atomic units (a.u.) unless another unit is given; for ρ this is electrons per bohr³.
 
 | Place | ρ / a.u. |
 | :--- | ---: |
@@ -37,32 +23,18 @@ Its unit is electrons per volume. This page uses **atomic units** (a.u.), which 
 | Center of the benzene ring | 0.020 |
 | Value taken as the "surface" of a molecule | 0.001 |
 
-The density is extremely high near a nucleus, moderate in a bond, and falls quickly outside the molecule. Most weak interactions take place at less than a tenth of the density of a covalent bond, so finding them needs special functions.
+Most weak interactions take place at less than a tenth of the density of a covalent bond, so finding them needs special functions.
 
 ![Electron density and critical points in the plane of benzene](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/basics_density.png)
 
-*ρ in the plane of benzene. Darker means denser, and each line joins points of equal value. Section 5 explains the green and red points.*
+*ρ in the plane of benzene. Darker means denser. Section 3 explains the green and red points.*
 
-## 3. Showing a quantity that fills space
+## 2. How the density changes: ∇ρ, ∇²ρ, λ
 
-There are three main ways to draw a quantity that has a value at every place:
+Compare ρ with the altitude of a landscape:
 
-- **Isosurface:** the surface that joins all points of the same value, the **isovalue**. Think of a contour line on a map, in three dimensions. Another isovalue gives a surface of another size.
-- **Section:** the values on one plane, as colors or contour lines, as in the picture above.
-- **Colored surface:** the isosurface of one quantity, colored by another. For the ESP, the surface is one of ρ and the color is the electrostatic potential.
-
-The program divides space into a fine grid and calculates the value at each point. The distance between the points is the **spacing**, and the space left around the molecule is the **margin**. Half the spacing gives a smoother picture but eight times as many points. A **cube file** stores the values of such a grid.
-
-## 4. How the density changes: ∇ρ, ∇²ρ, λ
-
-Not only the value of ρ but also **the way it changes** carries information. Compare it with a landscape in which ρ is the altitude.
-
-The **gradient ∇ρ** (nabla rho) is the slope. It is an arrow in the direction in which ρ increases fastest, and its length \|∇ρ\| is the steepness. Where the ground is level it is zero.
-
-The **Hessian** is a 3 × 3 table that describes how the slope itself changes, that is, the curvature. It yields three directions at right angles, each with its curvature λ₁ ≤ λ₂ ≤ λ₃ (lambda), the **eigenvalues**:
-
-- λ negative: like a summit in this direction; ρ decreases to both sides
-- λ positive: like the bottom of a valley in this direction; ρ increases to both sides
+- **Gradient ∇ρ** (nabla rho): the slope, in the direction in which ρ increases fastest
+- **Eigenvalues of the Hessian λ₁ ≤ λ₂ ≤ λ₃** (lambda): the curvature in three directions at right angles; negative as on a summit, positive as in a valley
 
 The **Laplacian ∇²ρ** (nabla squared rho) is the sum λ₁ + λ₂ + λ₃. It compares the density at the point with the average close around it:
 
@@ -71,7 +43,7 @@ The **Laplacian ∇²ρ** (nabla squared rho) is the sum λ₁ + λ₂ + λ₃. 
 
 A positive ∇²ρ does not mean that ρ is small. It is a comparison with the surroundings, not a value of the density.
 
-## 5. Critical points: BCP, RCP, CCP
+## 3. Critical points: BCP, RCP, CCP
 
 A **critical point (CP)** is a point where the slope ∇ρ is zero. In a landscape these are summits, passes and the bottoms of basins. The signs of the three λ divide them into four kinds:
 
@@ -101,9 +73,7 @@ If they do not, some points have not been found. If they do, one BCP and one RCP
 
 The **ellipticity ε** (epsilon) is λ₁/λ₂ − 1. It tells whether the density around the BCP is round or flattened in cross-section; round gives 0. It is 0.23 for C–C in benzene and 0.006 for C–C in cubane, which has only single bonds. Double-bond character (π electrons) tends to make it larger.
 
-## 6. Energy densities: G, V, H
-
-Energy, too, can be described by a density at each place.
+## 4. Energy densities: G, V, H
 
 | Symbol | Name | Sign | Meaning |
 | :--- | :--- | :--- | :--- |
@@ -121,7 +91,7 @@ If the stabilization V outweighs the motion G, H is negative; at a BCP this is r
 
 All three are densities at one place. **V or H at a BCP is not the energy of the bond.**
 
-## 7. Atoms in a molecule: basins, charges, shared electrons
+## 5. Atoms in a molecule: basins, charges, shared electrons
 
 The electron density has no borders of atoms drawn in it. An atomic charge needs a rule that tells which electrons belong to which atom, and there are several:
 
@@ -143,7 +113,7 @@ QTAIM can also count shared electrons:
 | O–H (water) | 0.67 | one electron pair, shifted toward oxygen |
 | O···H (hydrogen bond of the water dimer) | 0.06 | hardly any sharing |
 
-## 8. Finding weak interactions: RDG and sign(λ₂)ρ
+## 6. Finding weak interactions: RDG and sign(λ₂)ρ
 
 The **reduced density gradient (RDG)** is the slope \|∇ρ\| divided by a power of the density, so that it has no unit:
 
@@ -157,8 +127,6 @@ It is large where ρ simply fades away, as outside a molecule, and small where t
 
 *Values along O–H···O of the water dimer. The left green line is the BCP of the covalent O–H bond, the right one that of the hydrogen bond.*
 
-This picture brings together what has been said so far:
-
 - **ρ (top):** the scale is logarithmic. Both BCPs are low points on the way, that is, passes. The density in the hydrogen bond is about 1/16 of that in the covalent bond.
 - **∇²ρ (middle):** strongly negative at the covalent BCP, slightly positive at that of the hydrogen bond.
 - **RDG (bottom):** it falls to zero at both. The RDG alone cannot tell a covalent bond from a hydrogen bond, so ρ has to be considered as well.
@@ -170,26 +138,24 @@ This picture brings together what has been said so far:
 
 Its magnitude is ρ itself, so values near zero belong to weak contacts. The colors of NCI and IGMH show this value.
 
-## 9. Symbols and abbreviations
+## 7. Symbols and abbreviations
 
 | Symbol | Name | Meaning |
 | :--- | :--- | :--- |
 | ρ | rho, electron density | how densely electrons are found at a place |
-| φ | phi, orbital | molecular orbital |
-| r | position | a place in space |
 | ∇ρ | gradient | slope of the density |
 | ∇²ρ | Laplacian | negative: electrons concentrated; positive: depleted |
 | λ₁, λ₂, λ₃ | lambda, eigenvalues | curvature in three directions |
 | ε | epsilon, ellipticity | how flat a bond is in cross-section at its BCP |
 | CP | critical point | point where ∇ρ = 0 |
-| NCP / BCP / RCP / CCP | nuclear / bond / ring / cage critical point | see section 5 |
+| NCP / BCP / RCP / CCP | nuclear / bond / ring / cage critical point | see section 3 |
 | NNA | non-nuclear attractor | maximum of the density away from any nucleus, as in Li₂ |
 | G, V, H | energy densities | kinetic, potential, total |
 | q | charge | charge of an atom |
 | LI, DI | localization / delocalization index | electrons kept within an atom / shared by two atoms |
 | QTAIM | quantum theory of atoms in molecules | theory that finds atoms and bonds in the landscape of ρ |
 | NCI | non-covalent interaction | also the name of its analysis with the RDG |
-| RDG | reduced density gradient | see section 8 |
+| RDG | reduced density gradient | see section 6 |
 | sign(λ₂)ρ | | ρ with the sign of λ₂ |
 | IGMH | independent gradient model based on Hirshfeld partition | analysis of interactions between fragments |
 | δg | delta g | how far the density gradients of the parts cancel |
@@ -197,7 +163,6 @@ Its magnitude is ρ itself, so values near zero belong to weak contacts. The col
 | ELF | electron localization function | how well electrons are localized, from 0 to 1 |
 | f⁺, f⁻, f⁰ | Fukui functions | change of ρ when an electron is added or removed |
 | Δf | dual descriptor | f⁺ − f⁻ |
-| ECP | effective core potential | replaces the core electrons in a calculation |
 | EDF | electron density function | core density that makes up for those an ECP removed |
 
 **Units**
@@ -209,7 +174,7 @@ Its magnitude is ρ itself, so values near zero belong to weak contacts. The col
 | ρ | 6.748 e/Å³ |
 | ∇²ρ | 24.10 e/Å⁵ |
 
-Papers on X-ray diffraction often use e/Å³. Check the unit before you compare values.
+Papers on X-ray diffraction often use e/Å³.
 
 ## Where to go next
 
