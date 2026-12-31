@@ -27,7 +27,7 @@ files of the plugins.
 
 ![Cubane: critical points and bond paths](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/qtaim_analyzer.png)
 
-*Cubane: 20 bond (green), 6 ring (red) and 1 cage (blue) critical point.*
+Figure 1. Cubane: 20 bond (green), 6 ring (red) and 1 cage (blue) critical point.
 
 Critical points are the places where the gradient of ρ vanishes [1]. A bond critical point lies on
 the path that joins two bonded atoms, a ring critical point inside a ring, a cage critical point
@@ -55,7 +55,7 @@ calculates all this is described in [How the Critical Points and Basins Are Calc
 
 ![NCI surfaces of two stacked adenine–thymine pairs](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_nci_analyzer/main/img/nci_3d.png)
 
-*Two stacked adenine–thymine pairs: hydrogen bonds blue, stacking green, centers of rings red.*
+Figure 2. Two stacked adenine–thymine pairs: hydrogen bonds blue, stacking green, centers of rings red.
 
 The reduced density gradient becomes small between interacting atoms, in covalent bonds as well as in weak
 contacts [2]. In weak contacts the density is low, so a density cutoff (0.05) leaves only these. The surfaces show them, and the color is ρ with the sign of λ₂, the second
@@ -75,7 +75,7 @@ pictures only with the same range.
 
 ![IGMH surfaces of two stacked adenine–thymine pairs](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_igmh_analyzer/main/img/igmh_3d.png)
 
-*The same system with four molecules as fragments: only the interactions between them remain.*
+Figure 3. The same system with four molecules as fragments: only the interactions between them remain.
 
 IGMH compares the density gradient of the system with that of its parts, taken from a Hirshfeld
 partition [3]. δg_inter is large where atoms of different fragments interact, δg_intra where atoms of
@@ -88,7 +88,7 @@ picture. The colors mean the same as for NCI. The table lists how much each atom
 
 ![ESP on the density surface of benzene](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_esp_analyzer/main/img/esp_3d.png)
 
-*Benzene, ρ = 0.001: negative above the ring (−20.6 kcal/mol), positive at the hydrogen atoms (+14.6 kcal/mol).*
+Figure 4. Benzene, ρ = 0.001: negative above the ring (−20.6 kcal/mol), positive at the hydrogen atoms (+14.6 kcal/mol).
 
 The electrostatic potential is the energy of a positive unit charge at a point, with the molecule
 kept as it is. It is usually shown on the surface ρ = 0.001 a.u. [4].
@@ -105,11 +105,11 @@ color scale is negative before comparing with a picture from elsewhere: the defa
 
 ![ELF isosurface of benzene](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_elf_analyzer/main/img/elf_3d.png)
 
-*Benzene, ELF = 0.80: C–H bonds outside, C–C bonds in the ring.*
+Figure 5. Benzene, ELF = 0.80: C–H bonds outside, C–C bonds in the ring.
 
 ![ELF in the plane of benzene](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_elf_analyzer/main/img/elf_2d.png)
 
-*The same function on the plane of the ring.*
+Figure 6. The same function on the plane of the ring.
 
 The ELF lies between 0 and 1 [5]. Near 1, an electron pair is well localized: a core, a bond or a lone pair.
 0.5 is the value of a uniform electron gas. Low values separate the shells and the regions.
@@ -121,7 +121,7 @@ although there is almost no density. Such separate shells have no chemical meani
 
 ![Dual descriptor of formaldehyde](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_fukui_analyzer/main/img/fukui_3d.png)
 
-*Formaldehyde, dual descriptor Δf = ±0.005: positive blue, negative red.*
+Figure 7. Formaldehyde, dual descriptor Δf = ±0.005: positive blue, negative red.
 
 A Fukui function tells how the density changes with the number of electrons at a fixed geometry [6]. It is
 defined as a derivative; the plugin uses the usual approximation, the difference for one whole electron. This

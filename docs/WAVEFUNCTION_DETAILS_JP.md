@@ -33,7 +33,7 @@
 
 ![キュバンの臨界点とボンドパス](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/qtaim_analyzer.png)
 
-*キュバン：結合臨界点 20 個（緑）、環臨界点 6 個（赤）、かご臨界点 1 個（青）。*
+図 1. キュバン：結合臨界点 20 個（緑）、環臨界点 6 個（赤）、かご臨界点 1 個（青）。
 
 QTAIM は、ρ を地形のように見て、峠に当たる点（結合臨界点、BCP）を探します [1]。原子から原子へ尾根がつながっていれば、その 2 原子の間にボンドパスがあるとします（[基礎の 3 節](WAVEFUNCTION_BASICS_JP.md#3-臨界点bcprcpccp)）。
 
@@ -94,7 +94,7 @@ BCP での値を組み合わせて判断します。
 
 ![積み重なったアデニン–チミン対の NCI 等値面](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_nci_analyzer/main/img/nci_3d.png)
 
-*積み重なった 2 組のアデニン–チミン対：水素結合は青、スタッキングは緑、環の中心は赤。*
+図 2. 積み重なった 2 組のアデニン–チミン対：水素結合は青、スタッキングは緑、環の中心は赤。
 
 NCI は RDG が小さい領域を等値面で描きます [2]。
 
@@ -118,7 +118,7 @@ RDG は、相互作用する原子の間で小さくなります。これは共�
 
 ![積み重なったアデニン–チミン対の NCI 散布図](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_nci_analyzer/main/img/nci_scatter.png)
 
-*同じ系の散布図。横軸が sign(λ₂)ρ、縦軸が RDG。点の 1 つ 1 つが格子点です。*
+図 3. 同じ系の散布図。横軸が sign(λ₂)ρ、縦軸が RDG。点の 1 つ 1 つが格子点です。
 
 相互作用があると、RDG の小さい所まで伸びる「スパイク」が現れます。スパイクの先端は臨界点に当たるので、横軸の位置は QTAIM の ρ と一致します。この系の主なスパイクは、次のように対応します。
 
@@ -146,7 +146,7 @@ RDG は、相互作用する原子の間で小さくなります。これは共�
 
 ![積み重なったアデニン–チミン対の IGMH 等値面](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_igmh_analyzer/main/img/igmh_3d.png)
 
-*同じ系で 4 分子をそれぞれフラグメントにした例。分子間の相互作用だけが残ります。*
+図 4. 同じ系で 4 分子をそれぞれフラグメントにした例。分子間の相互作用だけが残ります。
 
 NCI の図には、環の中心など、分子内の面も出ます。IGMH では、先に分子を部分（フラグメント）に分け、その間の相互作用だけを取り出します [3]。
 
@@ -195,7 +195,7 @@ NCI の図には、環の中心など、分子内の面も出ます。IGMH で�
 
 ![ベンゼンの電子密度面上の ESP](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_esp_analyzer/main/img/esp_3d.png)
 
-*ベンゼン、ρ = 0.001：環の上は負（−20.6 kcal/mol）、水素は正（+14.6 kcal/mol）。*
+図 5. ベンゼン、ρ = 0.001：環の上は負（−20.6 kcal/mol）、水素は正（+14.6 kcal/mol）。
 
 静電ポテンシャルは、分子をそのままにして正の単位電荷をその点に置いたときのエネルギーです。
 
@@ -242,11 +242,11 @@ V(r) = Σ_A Z_A / |r − R_A| − ∫ ρ(r′) / |r − r′| dr′
 
 ![ベンゼンの ELF 等値面](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_elf_analyzer/main/img/elf_3d.png)
 
-*ベンゼン、ELF = 0.80：外側が C–H 結合、環の上が C–C 結合。*
+図 6. ベンゼン、ELF = 0.80：外側が C–H 結合、環の上が C–C 結合。
 
 ![ベンゼンの分子面での ELF](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_elf_analyzer/main/img/elf_2d.png)
 
-*同じ関数を環の面で見たもの。*
+図 7. 同じ関数を環の面で見たもの。
 
 ρ だけを見ても、孤立電子対や結合の電子対は、はっきりした山になりません。ELF は「ある電子のすぐ近くに、同じスピンの電子が来にくいほど、電子対がよく局在している」という考えを数値にしたものです [5]。
 
@@ -294,7 +294,7 @@ ELF は 0〜1 の値をとります。
 
 ![ホルムアルデヒドのデュアル記述子](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_fukui_analyzer/main/img/fukui_3d.png)
 
-*ホルムアルデヒド、デュアル記述子 Δf = ±0.005：正が青、負が赤。*
+図 8. ホルムアルデヒド、デュアル記述子 Δf = ±0.005：正が青、負が赤。
 
 福井関数は、構造を固定したまま電子数を変えたときに、電子密度がどう変わるかを表します [6]。定義は微分ですが、このプラグインでは一般的な近似として、電子 1 個分の差を使います。そのため、2 つまたは 3 つの状態のファイルが必要です。N は元の分子の電子数です。
 

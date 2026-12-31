@@ -27,7 +27,7 @@ Most weak interactions take place at less than a tenth of the density of a coval
 
 ![Electron density and critical points in the plane of benzene](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/basics_density.png)
 
-*ρ in the plane of benzene. Darker means denser. Section 3 explains the green and red points.*
+Figure 1. ρ in the plane of benzene. Darker means denser. Section 3 explains the green and red points.
 
 ## 2. How the density changes: ∇ρ, ∇²ρ, λ
 
@@ -125,7 +125,7 @@ It is large where ρ simply fades away, as outside a molecule, and small where t
 
 ![ρ, ∇²ρ and RDG along the hydrogen bond of the water dimer](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/basics_profile.png)
 
-*Values along O–H···O of the water dimer. The left green line is the BCP of the covalent O–H bond, the right one that of the hydrogen bond.*
+Figure 2. Values along O–H···O of the water dimer. The left green line is the BCP of the covalent O–H bond, the right one that of the hydrogen bond.
 
 - ρ (top): the scale is logarithmic. Both BCPs are low points on the way, that is, passes. The density in the hydrogen bond is about 1/16 of that in the covalent bond.
 - ∇²ρ (middle): strongly negative at the covalent BCP, slightly positive at that of the hydrogen bond.

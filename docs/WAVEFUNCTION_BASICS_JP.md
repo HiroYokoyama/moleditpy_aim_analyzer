@@ -27,7 +27,7 @@
 
 ![ベンゼンの分子面の電子密度と臨界点](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/basics_density.png)
 
-*ベンゼンの分子面での ρ。色が濃いほど密度が高く、緑と赤の点は 3 節で説明します。*
+図 1. ベンゼンの分子面での ρ。色が濃いほど密度が高く、緑と赤の点は 3 節で説明します。
 
 ## 2. 密度の変わり方：∇ρ、∇²ρ、λ
 
@@ -125,7 +125,7 @@ RDG = |∇ρ| / ( 2 (3π²)^(1/3) ρ^(4/3) )
 
 ![水二量体の水素結合に沿った ρ、∇²ρ、RDG](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/basics_profile.png)
 
-*水二量体の O–H···O に沿った値。左の緑の線が共有結合 O–H の BCP、右の緑の線が水素結合の BCP です。*
+図 2. 水二量体の O–H···O に沿った値。左の緑の線が共有結合 O–H の BCP、右の緑の線が水素結合の BCP です。
 
 - 上の ρ：縦軸は対数です。どちらの BCP も、経路に沿って低くなった点（峠）です。水素結合では、共有結合の約 16 分の 1 しかありません。
 - 中央の ∇²ρ：共有結合の BCP では大きく負、水素結合の BCP では小さく正です。

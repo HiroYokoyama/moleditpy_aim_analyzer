@@ -39,7 +39,7 @@ files of the plugins.
 
 ![Cubane: critical points and bond paths](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_qtaim_analyzer/main/img/qtaim_analyzer.png)
 
-*Cubane: 20 bond (green), 6 ring (red) and 1 cage (blue) critical point.*
+Figure 1. Cubane: 20 bond (green), 6 ring (red) and 1 cage (blue) critical point.
 
 QTAIM treats ρ as a landscape and looks for its mountain passes, the bond critical points (BCP) [1]. If a ridge connects two atoms, there is a bond path between them (see [section 3 of the basics](WAVEFUNCTION_BASICS.md#3-critical-points-bcp-rcp-ccp)).
 
@@ -100,7 +100,7 @@ How the plugin calculates all this is described in [How the Critical Points and 
 
 ![NCI surfaces of two stacked adenine–thymine pairs](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_nci_analyzer/main/img/nci_3d.png)
 
-*Two stacked adenine–thymine pairs: hydrogen bonds blue, stacking green, centers of rings red.*
+Figure 2. Two stacked adenine–thymine pairs: hydrogen bonds blue, stacking green, centers of rings red.
 
 NCI draws the regions of small RDG as isosurfaces [2]:
 
@@ -124,7 +124,7 @@ The color is ρ with the sign of λ₂, the second eigenvalue of the Hessian:
 
 ![NCI scatter plot of two stacked adenine–thymine pairs](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_nci_analyzer/main/img/nci_scatter.png)
 
-*The same system: sign(λ₂)ρ on the horizontal and RDG on the vertical axis. Each dot is a point of the grid.*
+Figure 3. The same system: sign(λ₂)ρ on the horizontal and RDG on the vertical axis. Each dot is a point of the grid.
 
 An interaction appears as a spike that reaches down to a small RDG. Its tip belongs to a critical point, so its horizontal position is the ρ of QTAIM. The main spikes of this system:
 
@@ -152,7 +152,7 @@ The defaults are a spacing of 0.20 bohr, RDG 0.50, a density cutoff of 0.05 and 
 
 ![IGMH surfaces of two stacked adenine–thymine pairs](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_igmh_analyzer/main/img/igmh_3d.png)
 
-*The same system with four molecules as fragments: only the interactions between them remain.*
+Figure 4. The same system with four molecules as fragments: only the interactions between them remain.
 
 NCI also shows surfaces within a molecule, such as those of rings. IGMH first divides the system into parts (fragments) and then extracts only what happens between them [3].
 
@@ -201,7 +201,7 @@ The defaults are a spacing of 0.20 bohr and δg 0.005.
 
 ![ESP on the density surface of benzene](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_esp_analyzer/main/img/esp_3d.png)
 
-*Benzene, ρ = 0.001: negative above the ring (−20.6 kcal/mol), positive at the hydrogen atoms (+14.6 kcal/mol).*
+Figure 5. Benzene, ρ = 0.001: negative above the ring (−20.6 kcal/mol), positive at the hydrogen atoms (+14.6 kcal/mol).
 
 The electrostatic potential is the energy of a positive unit charge at a point, with the molecule kept as it is.
 
@@ -248,11 +248,11 @@ Benzene has no dipole moment, but its Π is not zero. Unlike the dipole moment, 
 
 ![ELF isosurface of benzene](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_elf_analyzer/main/img/elf_3d.png)
 
-*Benzene, ELF = 0.80: C–H bonds outside, C–C bonds in the ring.*
+Figure 6. Benzene, ELF = 0.80: C–H bonds outside, C–C bonds in the ring.
 
 ![ELF in the plane of benzene](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_elf_analyzer/main/img/elf_2d.png)
 
-*The same function on the plane of the ring.*
+Figure 7. The same function on the plane of the ring.
 
 In ρ itself, lone pairs and the electron pairs of bonds do not form distinct hills. The ELF puts a number to this idea: the less likely another electron of the same spin is found close to an electron, the better the pair is localized [5].
 
@@ -300,7 +300,7 @@ The default is 0.80. As the isovalue rises, connected surfaces separate one afte
 
 ![Dual descriptor of formaldehyde](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_fukui_analyzer/main/img/fukui_3d.png)
 
-*Formaldehyde, dual descriptor Δf = ±0.005: positive blue, negative red.*
+Figure 8. Formaldehyde, dual descriptor Δf = ±0.005: positive blue, negative red.
 
 A Fukui function tells how the density changes with the number of electrons at a fixed geometry [6]. It is defined as a derivative; the plugin uses the usual approximation, the difference for one whole electron. This needs the files of two or three states. N is the number of electrons of the molecule itself.
 
