@@ -38,7 +38,8 @@ draws them with the bond paths in the 3D view of the main window.
 ## Usage
 
 What the values mean, and how QTAIM relates to NCI, IGMH, ESP, ELF and Fukui functions:
-[Reading a Wavefunction](docs/WAVEFUNCTION_ANALYSIS.md) ([日本語](docs/WAVEFUNCTION_ANALYSIS_JP.md)).
+[Reading a Wavefunction](docs/WAVEFUNCTION_ANALYSIS.md) ([日本語](docs/WAVEFUNCTION_ANALYSIS_JP.md)),
+or in short: [Six Wavefunction Analyses in Brief](docs/WAVEFUNCTION_SUMMARY.md) ([日本語](docs/WAVEFUNCTION_SUMMARY_JP.md)).
 Terms such as ρ, ∇²ρ and BCP from the beginning:
 [Wavefunction Analysis from the Beginning](docs/WAVEFUNCTION_BASICS.md) ([日本語](docs/WAVEFUNCTION_BASICS_JP.md)).
 

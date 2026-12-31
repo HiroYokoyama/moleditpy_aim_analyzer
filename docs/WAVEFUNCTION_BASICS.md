@@ -213,6 +213,7 @@ Papers on X-ray diffraction often use e/Å³. Check the unit before you compare 
 
 ## Where to go next
 
+- [Six Wavefunction Analyses in Brief](WAVEFUNCTION_SUMMARY.md): what each analysis shows, on one short page
 - [Reading a Wavefunction: Six Analyses](WAVEFUNCTION_ANALYSIS.md): formulas, examples and pitfalls of QTAIM, NCI, IGMH, ESP, ELF and Fukui functions, with the literature
 - [Wavefunction Analysis guide](https://github.com/HiroYokoyama/moleditpy-plugins/wiki/Wavefunction-Analysis) (wiki): writing the file and using the plugins
 - [How the Critical Points and Basins Are Calculated](AIM_CALCULATION.md): the method of the QTAIM Analyzer
