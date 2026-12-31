@@ -582,7 +582,10 @@ class AimDialog(QDialog):
         def write(path):
             source = wfn
             if isinstance(wfn, project.SavedMolecule):  # from a project
-                source = read_wfn(self.path)
+                if is_result_file(self.path):
+                    source, _ = self._read_results(self.path)
+                else:
+                    source = read_wfn(self.path)
                 if not topology.belongs_to(source):
                     raise WfnError("The wavefunction file holds something else by now.")
             data = {"results": project.pack(source, topology, basins)}

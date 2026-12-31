@@ -65,7 +65,9 @@ def test_unusable_result_files_are_refused(tmp_path):
 
     def refused(match, **changes):
         changed = str(tmp_path / "changed.npz")
-        kept = {key: val for key, val in {**content, **changes}.items() if val is not None}
+        kept = {
+            key: val for key, val in {**content, **changes}.items() if val is not None
+        }
         np.savez(changed, **kept)
         with pytest.raises(WfnError, match=match):
             load_results(changed, "Test")
@@ -102,7 +104,9 @@ def cube_text(values, steps=(0.2, 0.3, 0.4), atoms=None, sign=1, extra="", dset=
     atoms = atoms or ["8 0.0 0.0 0.0 0.1", "1 1.0 0.0 1.4 1.2"]
     lines = ["title", "comment", f"{len(atoms) * (-1 if dset else 1)} -1 -2 -3 {extra}"]
     for axis, (n, step) in enumerate(zip(values.shape, steps)):
-        lines.append(f"{sign * n} " + " ".join(str(step * (axis == k)) for k in range(3)))
+        lines.append(
+            f"{sign * n} " + " ".join(str(step * (axis == k)) for k in range(3))
+        )
     lines += [*atoms, *([dset] if dset else [])]
     lines += ["  ".join(f"{v:.6E}" for v in row) for row in values.reshape(-1, 5)]
     return "\n".join(lines) + "\n"
