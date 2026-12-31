@@ -2121,6 +2121,7 @@ def test_menu_loads_the_file_of_another_molecule(context, qapp, tmp_path):
     assert context.windows[plugin.WINDOW_ID] is window
     assert window.wfn is not None and "hcl.wfn" in window.file_label.text()
 
+
 # -- together with the host and with other analyzers -------------------------
 
 MENU = "Analysis/Wavefunction/QTAIM Analyzer..."
@@ -2174,7 +2175,9 @@ def host(context, monkeypatch):
     monkeypatch.setattr(context, "get_main_window", lambda: host)
     init = plugin_gui().AimDialog.__init__  # a MagicMock is no parent of a window
     monkeypatch.setattr(
-        plugin_gui().AimDialog, "__init__", lambda self, ctx, _parent=None: init(self, ctx)
+        plugin_gui().AimDialog,
+        "__init__",
+        lambda self, ctx, _parent=None: init(self, ctx),
     )
     actions.reset_history()
     host.set_has_unsaved_changes(False)
@@ -2439,3 +2442,102 @@ def test_table_name_with_a_point(context, qapp, tmp_path, monkeypatch):
     )
     window.export_csv()
     assert os.listdir(tmp_path) == ["water_1.5.csv"]
+
+
+# -- result files and cube files ---------------------------------------------
+
+
+def _through_dialogs(monkeypatch, save=None, load=None):
+    """Answer the file dialogs of the Results button."""
+    from qtaim_analyzer import results_button
+
+    dialog = results_button.QFileDialog
+    several = isinstance(load, list)
+    monkeypatch.setattr(dialog, "getSaveFileName", lambda *_a: (save or "", ""))
+    monkeypatch.setattr(
+        dialog, "getOpenFileName", lambda *_a: ("" if several else load, "")
+    )
+    monkeypatch.setattr(dialog, "getOpenFileNames", lambda *_a: (load, ""))
+
+
+def _saved(window, monkeypatch, path):
+    """Save the results of *window* with its button."""
+    button = window.results_button
+    button.update_actions()
+    assert button.save_action.isEnabled() and button.load_action.isEnabled()
+    # The ending is added; the system has asked before a name that exists comes back.
+    name = str(path) if path.exists() else str(path)[: -len(".npz")]
+    _through_dialogs(monkeypatch, save=name)
+    button.save_action.trigger()
+    assert path.is_file()
+    return str(path)
+
+
+def test_results_come_back_without_the_wavefunction_file(
+    context, qapp, tmp_path, monkeypatch
+):
+    copied = tmp_path / "copy.wfn"
+    shutil.copy(os.path.join(FOLDER, "h2o_631gd.wfn"), copied)
+    open_file(context, copied)
+    window = context.windows[plugin.WINDOW_ID]
+    window.results_button.update_actions()
+    assert not window.results_button.save_action.isEnabled()
+    calculate_and_wait(window, qapp)
+    window.atoms_check.setChecked(True)
+    window.calculate_button.click()
+    assert window._worker.wait(60000)
+    qapp.processEvents()
+
+    def cells():
+        return [
+            [table.item(r, c).text() for c in range(table.columnCount())]
+            for table in (window.table, window.atom_table, window.pair_table)
+            for r in range(table.rowCount())
+        ]
+
+    rows, text = cells(), window.status.text()
+    path = _saved(window, monkeypatch, tmp_path / "saved.npz")
+    context.project = str(copied)
+    molecule = context.current_molecule
+    assert window.load_saved(path)  # beside the open wavefunction file
+    assert context.current_molecule is molecule and window.is_shown()
+    context.menus[MENU]()
+    assert window.path == path and window.basins is not None
+    window.close()
+    copied.unlink()
+
+    context.project = context.current_molecule = None
+    context.menus[MENU]()
+    window = context.windows[plugin.WINDOW_ID]
+    modified = context.modified
+    _through_dialogs(monkeypatch, load=path)
+    window.results_button.load_action.trigger()
+    assert cells() == rows and window.status.text() == text
+    assert context.modified == modified and window.is_shown()
+    window.open_map()  # the wavefunction is in the file as well
+    window.close_map()
+    state = context.save()
+    window = reload(context, qapp, state, context.current_molecule)
+    assert cells() == rows
+    again = _saved(window, monkeypatch, tmp_path / "again.npz")  # from a project
+    assert window.load_saved(again) and cells() == rows
+    window.close()
+
+
+def test_foreign_result_files_are_refused(context, tmp_path, monkeypatch):
+    from qtaim_analyzer.results import Results, save_results
+
+    open_file(context, os.path.join(FOLDER, "h2o_631gd.wfn"))
+    window = context.windows[plugin.WINDOW_ID]
+    gui, wfn, shown = plugin_gui(), window.wfn, []
+    monkeypatch.setattr(gui.QMessageBox, "critical", lambda *a: shown.append(a[2]))
+    for name, plugin_name, match in (
+        ("a.npz", "Another Analyzer", "results of the Another"),
+        ("b.npz", gui._RESULTS, "damaged results"),
+    ):
+        path = str(tmp_path / name)
+        save_results(path, plugin_name, Results({"wfn": wfn}))
+        assert not window.load_saved(path)
+        assert match in shown.pop()
+    assert window.wfn is wfn
+    window.close()
